@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# vm — run commands on the daemon-test multipass VM (ubuntu@10.62.149.188).
+# Passwordless sudo is available on the VM. /home/princepatel is shared (sshfs),
+# so binaries built in the container run on the VM at the same path — no copy needed.
+#
+# Usage:
+#   vm 'hostname && sudo whoami'          # run a command string
+#   vm sudo nft list ruleset               # run with args (joined)
+#   vm < script.sh                         # pipe a local script to remote bash -s
+#   echo 'uname -r' | vm                    # pipe from stdin
+#   vm --cp LOCAL REMOTE                    # scp a file to the VM (fallback; usually unneeded)
+set -euo pipefail
+
+KEY="${VM_KEY:-$HOME/.ssh/multipass-agent/id_ed25519}"
+HOST="${VM_HOST:-ubuntu@10.62.149.188}"
+SSH=(ssh -i "$KEY" -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
+
+if [[ "${1:-}" == "--cp" ]]; then
+  shift
+  exec scp -i "$KEY" -o ConnectTimeout=10 "$1" "$HOST:$2"
+fi
+
+if [[ "$#" -eq 0 ]]; then
+  # No args: stream stdin to a remote bash shell.
+  exec "${SSH[@]}" "$HOST" 'bash -s'
+fi
+
+exec "${SSH[@]}" "$HOST" "$*"
