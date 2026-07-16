@@ -31,14 +31,14 @@ func TestRenderOnly_Enforce(t *testing.T) {
 	if !strings.Contains(out, "type filter hook output priority 0") {
 		t.Errorf("missing filter output chain in:\n%s", out)
 	}
-	if !strings.Contains(out, "ip daddr @allow4 accept") {
-		t.Errorf("missing allow-set accept rule in:\n%s", out)
+	if !strings.Contains(out, "ip daddr @allow4 log prefix \"netjail_run123 allow \" group 0 counter accept") {
+		t.Errorf("missing logged allow-set accept rule in:\n%s", out)
 	}
 	if !strings.Contains(out, "meta nfproto ipv6 drop") {
 		t.Errorf("missing IPv6 drop in:\n%s", out)
 	}
-	if !strings.Contains(out, "counter drop") {
-		t.Errorf("missing default drop in:\n%s", out)
+	if !strings.Contains(out, "log prefix \"netjail_run123 block \" group 0 counter drop") {
+		t.Errorf("missing logged default drop in:\n%s", out)
 	}
 	if !strings.Contains(out, "set allow4 {") {
 		t.Errorf("missing allow4 set decl in:\n%s", out)
@@ -128,8 +128,18 @@ func requireRoot(t *testing.T) {
 func TestSetupAddTeardown_Integration(t *testing.T) {
 	requireRoot(t)
 
+	// nft's `socket cgroupv2` resolves the path to a cgroup id at rule-load time, so the
+	// cgroup must exist before Setup (mirrors the daemon's cgroup.Create -> firewall.Setup
+	// ordering). Create a real cgroup under the v2 root for the test and clean it up.
+	cgPath := "netjail_itest1"
+	cgAbs := "/sys/fs/cgroup/" + cgPath
+	if err := os.Mkdir(cgAbs, 0o755); err != nil && !os.IsExist(err) {
+		t.Fatalf("creating test cgroup %s: %v", cgAbs, err)
+	}
+	defer os.Remove(cgAbs)
+
 	runID := "itest1"
-	h, err := Setup(runID, "netjail_itest1", "127.0.0.1:15353", api.ModeEnforce)
+	h, err := Setup(runID, cgPath, "127.0.0.1:15353", api.ModeEnforce)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}

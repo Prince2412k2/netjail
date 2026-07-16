@@ -101,10 +101,10 @@ func render(runID, cgroupRelPath, dnsProxyAddr string, mode api.RunMode) (string
 	fmt.Fprintf(&b, "    type filter hook output priority 0; policy accept;\n")
 	fmt.Fprintf(&b, "    %s meta nfproto ipv6 drop\n", sock)
 	if mode == api.ModeEnforce {
-		fmt.Fprintf(&b, "    %s ip daddr @allow4 accept\n", sock)
+		fmt.Fprintf(&b, "    %s ip daddr @allow4 log prefix \"netjail_%s allow \" group 0 counter accept\n", sock, runID)
 	}
 	fmt.Fprintf(&b, "    %s ip daddr 127.0.0.0/8 accept\n", sock)
-	fmt.Fprintf(&b, "    %s meta l4proto { tcp, udp } log prefix \"netjail_%s \" group 0 counter drop\n", sock, runID)
+	fmt.Fprintf(&b, "    %s meta l4proto { tcp, udp } log prefix \"netjail_%s block \" group 0 counter drop\n", sock, runID)
 	fmt.Fprintf(&b, "  }\n")
 	fmt.Fprintf(&b, "}\n")
 
@@ -155,11 +155,22 @@ func (h *Handle) Add(runID string, ip string, ttlSeconds int) error {
 	if runID != h.runID {
 		return fmt.Errorf("firewall: Add called with runID %q, handle is for %q", runID, h.runID)
 	}
-	parsed := net.ParseIP(ip)
-	if parsed == nil || parsed.To4() == nil {
-		return fmt.Errorf("firewall: %q is not a valid IPv4 address", ip)
+	// Accept either a single IPv4 address or an IPv4 CIDR block; the allow4 set has
+	// `flags interval`, so a range like 10.0.0.0/8 is a valid element (FR-009 CIDR).
+	var elem string
+	if strings.Contains(ip, "/") {
+		netIP, ipNet, err := net.ParseCIDR(ip)
+		if err != nil || netIP.To4() == nil {
+			return fmt.Errorf("firewall: %q is not a valid IPv4 CIDR", ip)
+		}
+		elem = ipNet.String()
+	} else {
+		parsed := net.ParseIP(ip)
+		if parsed == nil || parsed.To4() == nil {
+			return fmt.Errorf("firewall: %q is not a valid IPv4 address", ip)
+		}
+		elem = parsed.To4().String()
 	}
-	elem := parsed.To4().String()
 	if ttlSeconds > 0 {
 		elem = fmt.Sprintf("%s timeout %ds", elem, ttlSeconds)
 	}

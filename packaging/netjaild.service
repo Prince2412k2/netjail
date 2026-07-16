@@ -1,0 +1,17 @@
+[Unit]
+Description=NetJail daemon (cgroup + nftables egress enforcement)
+After=network.target
+ConditionPathIsDirectory=/sys/fs/cgroup
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/netjaild
+Restart=on-failure
+RestartSec=1
+User=root
+Group=root
+RuntimeDirectory=netjail
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target
