@@ -104,7 +104,11 @@ func render(runID, cgroupRelPath, dnsProxyAddr string, mode api.RunMode) (string
 		fmt.Fprintf(&b, "    %s ip daddr @allow4 log prefix \"netjail_%s allow \" group 0 counter accept\n", sock, runID)
 	}
 	fmt.Fprintf(&b, "    %s ip daddr 127.0.0.0/8 accept\n", sock)
-	fmt.Fprintf(&b, "    %s meta l4proto { tcp, udp } log prefix \"netjail_%s block \" group 0 counter drop\n", sock, runID)
+	// Catch-all default deny for the cgroup: match ANY protocol (not just tcp/udp) so
+	// ICMP and everything else fail closed (FR-006). The chain policy must stay `accept`
+	// because this hook sees all host output — a drop policy would break bystanders — so
+	// the cgroup-scoped drop rule is what enforces default-deny for this run.
+	fmt.Fprintf(&b, "    %s log prefix \"netjail_%s block \" group 0 counter drop\n", sock, runID)
 	fmt.Fprintf(&b, "  }\n")
 	fmt.Fprintf(&b, "}\n")
 

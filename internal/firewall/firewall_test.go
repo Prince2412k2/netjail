@@ -40,6 +40,11 @@ func TestRenderOnly_Enforce(t *testing.T) {
 	if !strings.Contains(out, "log prefix \"netjail_run123 block \" group 0 counter drop") {
 		t.Errorf("missing logged default drop in:\n%s", out)
 	}
+	// Regression (fail-open bug): the default-deny drop must NOT be limited to tcp/udp,
+	// or ICMP and other protocols escape enforcement.
+	if strings.Contains(out, "meta l4proto { tcp, udp }") {
+		t.Errorf("default drop must match all protocols, not just tcp/udp:\n%s", out)
+	}
 	if !strings.Contains(out, "set allow4 {") {
 		t.Errorf("missing allow4 set decl in:\n%s", out)
 	}
