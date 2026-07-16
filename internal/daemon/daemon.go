@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -129,39 +128,55 @@ func (d *Daemon) StartConnLogger() (func() error, error) {
 	return cl.start(d.ctx)
 }
 
-// Reconcile drops registry entries for processes that no longer exist (a prior
-// daemon crash) and best-effort tears down their leftover nft table + cgroup, since
-// no in-memory runState survives a restart to do it the normal way.
+// Reconcile recovers from a prior daemon crash. Runs whose process is already gone are
+// torn down immediately (leftover nft table + cgroup). Runs whose process is still
+// alive are re-adopted: a fresh teardown watcher is attached so their state is cleaned
+// up when they eventually exit (otherwise they would leak forever, since the original
+// WaitEmpty goroutine died with the old daemon).
 func (d *Daemon) Reconcile() {
-	for _, runID := range d.reg.Reconcile() {
-		if err := bestEffortNFTTeardown(runID); err != nil {
-			fmt.Fprintf(os.Stderr, "daemon: reconcile: tearing down leftover nft state for %s: %v\n", runID, err)
-		}
-		if g, err := d.mount.Create(runID); err == nil {
-			g.Remove()
-		}
+	for _, runID := range d.reg.Reconcile() { // returns runIDs whose PID is dead
+		d.cleanupOrphan(runID)
+	}
+	for _, tp := range d.reg.List() { // whatever remains is still alive
+		d.readopt(tp.RunID)
 	}
 }
 
-// bestEffortNFTTeardown deletes the nft table for a runID orphaned by a crash, when
-// no firewall.Handle survives to call Teardown on. See the package-level gap note in
-// the daemon integration report: firewall exposes no exported "teardown by runID"
-// constructor, so this mirrors its private table-naming scheme (safe because
-// deriveRunID only emits the character set firewall's tableName leaves unfolded).
-func bestEffortNFTTeardown(runID string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "nft", "delete", "table", "inet", "netjail_"+runID)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := strings.ToLower(string(out))
-		if strings.Contains(msg, "no such file") || strings.Contains(msg, "does not exist") {
-			return nil
-		}
-		return fmt.Errorf("nft delete table: %w: %s", err, strings.TrimSpace(string(out)))
+// cleanupOrphan tears down the leftover nft table and cgroup for a dead run. It uses
+// firewall.TeardownByRunID so the table-name sanitization lives in exactly one place
+// (a hyphen in the runID becomes an underscore in the table name).
+func (d *Daemon) cleanupOrphan(runID string) {
+	if err := firewall.TeardownByRunID(runID); err != nil {
+		fmt.Fprintf(os.Stderr, "daemon: reconcile: tearing down leftover nft state for %s: %v\n", runID, err)
 	}
-	return nil
+	if g, err := d.mount.Open(runID); err == nil {
+		g.Remove()
+	}
 }
+
+// readopt attaches a teardown watcher to a still-live run inherited from a prior daemon,
+// so its nft table + cgroup + registry entry are cleaned up when its process exits. Its
+// existing nft rules keep enforcing in the meantime (they survived the daemon restart);
+// the DNS proxy does not, so DNS-dependent new connections fail closed until re-run.
+func (d *Daemon) readopt(runID string) {
+	g, err := d.mount.Open(runID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon: reconcile: cannot re-adopt run %s: %v\n", runID, err)
+		return
+	}
+	go func() {
+		select {
+		case <-g.WaitEmpty(d.ctx):
+		case <-d.ctx.Done():
+			return
+		}
+		d.cleanupOrphan(runID)
+		if err := d.reg.Remove(runID); err != nil {
+			fmt.Fprintf(os.Stderr, "daemon: reconcile: removing registry entry for %s: %v\n", runID, err)
+		}
+	}()
+}
+
 
 // Handler returns the ipc.Handler that dispatches Setup/PS requests.
 func (d *Daemon) Handler() ipc.Handler {

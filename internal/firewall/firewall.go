@@ -201,6 +201,14 @@ func (h *Handle) Teardown() error {
 	return teardownTable(h.table)
 }
 
+// TeardownByRunID deletes a run's nft table given only its runID, for crash recovery
+// where no Handle survives. It uses the same table-naming as Setup, so callers must not
+// reimplement the sanitization (a hyphen in the runID becomes an underscore in the
+// table name). Idempotent: a missing table is success.
+func TeardownByRunID(runID string) error {
+	return teardownTable(tableName(runID))
+}
+
 func teardownTable(table string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

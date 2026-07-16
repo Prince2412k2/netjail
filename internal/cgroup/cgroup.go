@@ -94,6 +94,20 @@ func (m *Mount) Create(runID string) (*Group, error) {
 	return &Group{mountPath: m.path, absPath: abs, relPath: rel}, nil
 }
 
+// Open returns a handle to an already-existing run cgroup without creating it, for
+// teardown or re-adoption after a daemon restart (Create would fail with EEXIST).
+func (m *Mount) Open(runID string) (*Group, error) {
+	if runID == "" || filepath.Base(runID) != runID {
+		return nil, fmt.Errorf("cgroup: invalid runID %q", runID)
+	}
+	abs := filepath.Join(m.path, rootDir, runID)
+	rel, err := filepath.Rel(m.path, abs)
+	if err != nil {
+		return nil, fmt.Errorf("cgroup: computing relative path for %s: %w", abs, err)
+	}
+	return &Group{mountPath: m.path, absPath: abs, relPath: rel}, nil
+}
+
 // Create verifies the default cgroup v2 mount and creates the per-run
 // cgroup in one step. Equivalent to DetectMount("") followed by Create.
 func Create(runID string) (*Group, error) {
