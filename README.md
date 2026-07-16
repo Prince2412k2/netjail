@@ -72,6 +72,11 @@ netjaild`.
   lookups, so an *allowed domain* reached that way will be **blocked** (fail closed —
   safe, but can be surprising). Diagnosis: a `BLOCK` entry with no matching `DNS` line in
   the log means the app resolved out-of-band.
+- **`/etc/hosts` (and other nsswitch non-DNS sources) bypass the domain→IP mapping.**
+  Name resolution via `files` (i.e. `/etc/hosts`) happens before DNS, so netjail's proxy
+  never sees it — same effect as the DoH case above. A host mapped in `/etc/hosts` to an
+  IP that isn't in your allow-set is blocked (fail closed); if it maps to loopback it's
+  allowed (loopback always is). Allow such destinations by their real IP if needed.
 - **IPv6 egress is not supported** and is dropped (fail closed), not filtered.
 - **No filesystem, user, process, or syscall isolation.** By design — network only.
 - **SNI/ALPN logging is not yet populated** (the `sni`/`alpn` fields exist but are

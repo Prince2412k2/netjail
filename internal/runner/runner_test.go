@@ -335,3 +335,15 @@ func TestSocketPathEnvOverride(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, DefaultSocketPath)
 	}
 }
+
+func TestParseRunFlagsRejectsStrayArg(t *testing.T) {
+	// `--allow a b -- cmd`: "b" is a stray token (each entry needs its own --allow).
+	// Must error, not silently drop "b" (which would under-allow the policy).
+	_, _, err := ParseRunFlags([]string{"--allow", "a.com", "b.com", "--", "curl"})
+	if err == nil {
+		t.Fatal("expected error on stray argument before --, got nil")
+	}
+	if !strings.Contains(err.Error(), "b.com") {
+		t.Fatalf("error should name the stray arg, got: %v", err)
+	}
+}

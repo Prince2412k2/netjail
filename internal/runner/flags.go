@@ -64,6 +64,9 @@ func ParseRunFlags(args []string) (RunFlags, []string, error) {
 	if err := fs.Parse(flagArgs); err != nil {
 		return RunFlags{}, nil, fmt.Errorf("netjail: %w", err)
 	}
+	if fs.NArg() > 0 {
+		return RunFlags{}, nil, fmt.Errorf("netjail: unexpected argument %q before \"--\" — give each allowlist entry its own --allow (e.g. --allow a --allow b), and put the target command after \"--\"", fs.Arg(0))
+	}
 
 	return RunFlags{Allow: allow, Policy: *policyPath, Log: *logPath}, target, nil
 }
@@ -85,6 +88,9 @@ func ParseObserveFlags(args []string) (ObserveFlags, []string, error) {
 	logPath := fs.String("log", "", "path to write the JSONL connection log")
 	if err := fs.Parse(flagArgs); err != nil {
 		return ObserveFlags{}, nil, fmt.Errorf("netjail: %w", err)
+	}
+	if fs.NArg() > 0 {
+		return ObserveFlags{}, nil, fmt.Errorf("netjail: unexpected argument %q before \"--\" — put the target command after \"--\"", fs.Arg(0))
 	}
 
 	return ObserveFlags{Log: *logPath}, target, nil
