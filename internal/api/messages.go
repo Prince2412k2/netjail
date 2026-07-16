@@ -30,6 +30,10 @@ type SetupRequest struct {
 	Policy Policy
 	Binary string // argv[0] of the target, recorded for the registry and logs
 	Mode   RunMode
+	// LogPath, if non-empty, requests the daemon write this run's JSONL connection log
+	// to this path (the CLI's --log flag). Empty means the daemon picks a default and
+	// reports it back in SetupResponse.LogPath.
+	LogPath string
 }
 
 // SetupResponse is the daemon's reply to SetupRequest. A non-empty Err means setup
@@ -37,7 +41,10 @@ type SetupRequest struct {
 type SetupResponse struct {
 	RunID    string
 	CgroupID string // for diagnostics / `netjail ps`
-	Err      string
+	// LogPath is the JSONL connection-log file the daemon writes for this run. The CLI
+	// uses it (e.g. `observe` reads it after the target exits to summarize destinations).
+	LogPath string
+	Err     string
 }
 
 // PSRequest asks the daemon for the list of currently tracked runs.
