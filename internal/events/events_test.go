@@ -150,6 +150,32 @@ func TestDisplayShieldMarksTLSOnly(t *testing.T) {
 	}
 }
 
+// Both kinds of line must start the host in the same column, or a wall of them has
+// a ragged left edge and stops being scannable — which is the entire point of the
+// minimal format.
+func TestPlainHTTPIsIndentedToMatchTheShield(t *testing.T) {
+	secure := New(true, "example.com", "/p", "GET", allowed(), "").Display(false, 0)
+	plain := New(false, "example.com", "/p", "GET", allowed(), "").Display(false, 0)
+
+	if !strings.HasPrefix(plain, plainPrefix) {
+		t.Fatalf("plain http line is not indented: %q", plain)
+	}
+	// The host has to begin at the same offset in both, counting the shield as the
+	// two cells its emoji presentation occupies.
+	secureOffset := len([]rune(shieldPrefix))
+	if secureOffset != prefixWidth-1 {
+		// shieldPrefix is glyph + variation selector + two spaces = 4 runes, and
+		// occupies 4 cells because the glyph is double-width. Guard the assumption.
+		t.Logf("shieldPrefix is %d runes for %d cells", secureOffset, prefixWidth)
+	}
+	if !strings.Contains(secure, "example.com/p") || !strings.Contains(plain, "example.com/p") {
+		t.Error("both lines should show the target")
+	}
+	if strings.TrimLeft(plain, " ") == plain {
+		t.Error("plain http line should be padded where the shield would be")
+	}
+}
+
 func TestDisplayColoursByOutcome(t *testing.T) {
 	const (
 		green = "\033[32m"

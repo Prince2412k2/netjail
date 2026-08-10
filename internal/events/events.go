@@ -29,6 +29,19 @@ const (
 	blockedDot = "○"
 )
 
+// Line prefixes. The shield marks TLS; plain HTTP gets whitespace of the same
+// width so that both kinds of line start in the same column and a wall of them
+// reads as one column of hosts rather than a ragged edge.
+//
+// The shield is U+1F6E1 followed by U+FE0F, which requests emoji presentation and
+// so occupies two cells in any terminal that honours it — hence four spaces to
+// match, two for the glyph and two for the gap.
+const (
+	shieldPrefix = "\U0001F6E1\uFE0F  "
+	plainPrefix  = "    "
+	prefixWidth  = 4
+)
+
 // Decision is the coarse outcome, kept separate from Reason so that a display can
 // colour a line without interpreting every reason string.
 type Decision string
@@ -120,17 +133,16 @@ func (e Event) Display(color bool, maxWidth int) string {
 
 	var b strings.Builder
 	if e.Secure {
-		b.WriteString("\U0001F6E1️  ")
+		b.WriteString(shieldPrefix)
+	} else {
+		b.WriteString(plainPrefix)
 	}
 
 	target := e.Host + e.Path
 	if maxWidth > 0 {
-		// Reserve room for the trailing " ●" and, when present, the shield.
-		budget := maxWidth - 2
-		if e.Secure {
-			budget -= 4
-		}
-		target = middleTruncate(target, budget)
+		// Reserve the prefix, which is now the same width either way, plus the
+		// trailing " ●".
+		target = middleTruncate(target, maxWidth-prefixWidth-2)
 	}
 	b.WriteString(target)
 	b.WriteString(" ")

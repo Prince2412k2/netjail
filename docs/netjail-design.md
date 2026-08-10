@@ -155,8 +155,8 @@ Minimal mode:
     http-intake.logs.us5.datadoghq.com/api/v2/logs ○
 ```
 
-Shield = TLS, absent = plain HTTP. **Filled green `●` passed, hollow red `○`
-blocked.** No `[PASS]`/`[BLOCK]` text.
+Shield = TLS; plain HTTP is indented by the same width so both start in one column.
+**Filled green `●` passed, hollow red `○` blocked.** No `[PASS]`/`[BLOCK]` text.
 
 The dot differs in shape as well as colour deliberately. Colour alone was the first
 design and it failed the moment output was copied into a message: the escapes are
