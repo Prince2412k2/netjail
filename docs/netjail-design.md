@@ -41,7 +41,7 @@ toolchain on root's `PATH`, which `sudo`'s `secure_path` usually strips.
         ▼
   netns netjail          10.99.7.2/30
    nft: output DROP, only the proxy reachable
-   nft: 80→8080  443→8443  53/udp→5353
+   nft: 80→47080  443→47443  53→47053
         │ veth
         ▼
   netjail0 10.99.7.1/30     ← host-local endpoint, NOT a router
@@ -49,7 +49,7 @@ toolchain on root's `PATH`, which `sudo`'s `secure_path` usually strips.
         │
         ▼
   csd  (your user, no privileges)
-   :8080 http   :8443 https+MITM   :5353 dns
+   :47080 http   :47443 https+MITM   :47053 dns
         │
         ▼
   Internet
@@ -192,7 +192,7 @@ anything.
 | WebSocket | handshake URL is host + path filtered; frames relayed uninspected after `101` |
 | HTTP/2 | client side is HTTP/1.1 by ALPN; upstream may be h2 |
 | QUIC / HTTP3 | UDP dropped → clients fall back to TCP and are filtered. **No bypass.** |
-| DNS | sinkholed: every A query answers with the proxy address. No query leaves the host, so DNS is not an exfiltration channel. AAAA is NODATA; all other types NOTIMP. |
+| DNS | sinkholed for resolvers that speak DNS: every A query answers with the proxy address, AAAA is NODATA, all other types NOTIMP. `netjail-enter` bind-mounts the namespace `resolv.conf` so those resolvers are pointed at the stub. **glibc bypasses this** — see Known limits. |
 | Raw TCP, other ports | dropped (includes SSH, SMTP, Postgres, Redis) |
 | Raw TCP to an IP on 443 | redirected to the proxy; no SNI → `unsupported_protocol`, closed |
 | UDP, any port but 53 | dropped |
@@ -307,6 +307,13 @@ The privacy guarantee was checked against the whole accumulated log: no `?`, no
   exfiltration and prompt-injected callbacks; it is **not** an airtight boundary
   against code that specifically targets it. Mitigation is an AppArmor profile,
   not yet written.
+- **glibc name resolution bypasses the DNS sinkhole.** On a systemd-resolved
+  machine, `nss-resolve` asks the host resolver over a unix socket in `/run`
+  rather than sending a DNS packet, so glibc-based tools resolve real addresses.
+  Containment is unaffected — every connection is redirected to the proxy whatever
+  was resolved, and the proxy decides from the SNI — but **DNS-based exfiltration
+  remains possible** through that socket. Same class as the `docker.sock` gap, and
+  closed by the same AppArmor work.
 - **The filesystem is not isolated**, by design. This stops data leaving; it does
   not stop it being read.
 - **SSH git remotes fail** — only 80 and 443 are redirected. Use HTTPS remotes.
