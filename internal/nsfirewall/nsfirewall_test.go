@@ -1,6 +1,7 @@
 package nsfirewall
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -84,10 +85,10 @@ func TestHostGuardDropsForwardingBothWays(t *testing.T) {
 	c := netconf.Default()
 	got := RenderHost(c)
 
-	if !strings.Contains(got, `iifname "cs-host0" counter comment "cs-no-forward-in" drop`) {
+	if !strings.Contains(got, `iifname "cs-host0" counter drop comment "cs-no-forward-in"`) {
 		t.Errorf("missing inbound forward drop:\n%s", got)
 	}
-	if !strings.Contains(got, `oifname "cs-host0" ct state new counter comment "cs-no-forward-out" drop`) {
+	if !strings.Contains(got, `oifname "cs-host0" ct state new counter drop comment "cs-no-forward-out"`) {
 		t.Errorf("missing outbound forward drop:\n%s", got)
 	}
 	// A negative priority is what puts this ahead of Docker's and ufw's chains.
@@ -113,5 +114,55 @@ func TestRenderFollowsConfig(t *testing.T) {
 	ns := RenderNS(c)
 	if !strings.Contains(ns, "19443") {
 		t.Errorf("namespace ruleset ignored the configured proxy port")
+	}
+}
+
+// nft's grammar puts `comment` at the end of a rule, after the verdict. Writing
+// `counter comment "x" drop` is a syntax error that no amount of reading the
+// rendered text makes obvious, and it took a failed service start to find.
+func TestCommentFollowsTheVerdict(t *testing.T) {
+	c := netconf.Default()
+	for _, ruleset := range []string{RenderNS(c), RenderHost(c)} {
+		for _, line := range strings.Split(ruleset, "\n") {
+			i := strings.Index(line, "comment ")
+			if i < 0 {
+				continue
+			}
+			// Nothing but the comment string itself may follow.
+			rest := strings.TrimSpace(line[i+len("comment "):])
+			if !strings.HasPrefix(rest, `"`) || strings.Count(rest, `"`) != 2 || !strings.HasSuffix(rest, `"`) {
+				t.Errorf("comment must be the last element of the rule: %q", strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+// The real check: hand both rulesets to nft in check mode. This is the only test
+// that can catch a grammar mistake, and it is skipped rather than failed where nft
+// is unavailable so the suite still runs in a container.
+func TestRulesetsParse(t *testing.T) {
+	if _, err := exec.LookPath("nft"); err != nil {
+		t.Skip("nft not installed")
+	}
+	c := netconf.Default()
+
+	for name, ruleset := range map[string]string{
+		"namespace": RenderNS(c),
+		"host":      RenderHost(c),
+	} {
+		cmd := exec.Command("nft", "-c", "-f", "-")
+		cmd.Stdin = strings.NewReader(ruleset)
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			continue
+		}
+		// `nft -c` still consults the kernel, so an unprivileged run cannot
+		// distinguish a grammar error from a permissions one. Only the former is
+		// a test failure.
+		if strings.Contains(strings.ToLower(string(out)), "permission denied") ||
+			strings.Contains(strings.ToLower(string(out)), "not permitted") {
+			t.Skipf("nft needs root here: %s", strings.TrimSpace(string(out)))
+		}
+		t.Errorf("%s ruleset does not parse:\n%s\n--- ruleset ---\n%s", name, out, ruleset)
 	}
 }
