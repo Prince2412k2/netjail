@@ -32,14 +32,16 @@ func probeHTTP(url string) int {
 
 	resp, err := client.Get(url)
 	if err != nil {
-		// A request that dies in the TLS handshake looks identical to one that could
-		// not connect, so report both halves: what we were willing to trust, and
-		// what the far end actually presented.
-		fmt.Fprintf(os.Stderr, "cs __probe: %v\n", err)
-		fmt.Fprintf(os.Stderr, "cs __probe: trust=%s\n", trust)
-		if strings.Contains(err.Error(), "certificate") {
-			fmt.Fprintf(os.Stderr, "cs __probe: %s\n", peerIssuer(url))
+		// One line, not three. A request that dies in the TLS handshake looks
+		// identical to one that could not connect, so both halves have to travel
+		// together: what we were willing to trust, and what the far end presented.
+		// Splitting them across lines meant the reader kept only the first and threw
+		// away the half that explained the failure.
+		msg := err.Error()
+		if strings.Contains(msg, "certificate") {
+			msg += " | " + peerIssuer(url)
 		}
+		fmt.Fprintf(os.Stderr, "%s | trust=%s\n", msg, trust)
 		return check.ProbeHTTPFailed
 	}
 	defer resp.Body.Close()

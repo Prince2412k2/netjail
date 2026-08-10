@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -160,6 +162,36 @@ func launch(argv []string, opts shellenv.Options, extraEnv []string) int {
 	return 0 // unreachable on a successful exec
 }
 
+// invokingCredential returns the credentials of the person who ran the command
+// when the process has been elevated, and nil when it has not.
+//
+// Everything it needs comes from sudo's own variables. Trusting them is safe here
+// because this only ever *reduces* privilege: the worst a forged value achieves is
+// running the probe as a less privileged user, which is the direction we want.
+func invokingCredential() (*syscall.Credential, string) {
+	if os.Geteuid() != 0 {
+		return nil, ""
+	}
+	uidStr, gidStr := os.Getenv("SUDO_UID"), os.Getenv("SUDO_GID")
+	if uidStr == "" || gidStr == "" {
+		return nil, ""
+	}
+	uid, err := strconv.Atoi(uidStr)
+	if err != nil || uid == 0 {
+		return nil, ""
+	}
+	gid, err := strconv.Atoi(gidStr)
+	if err != nil {
+		return nil, ""
+	}
+
+	home := ""
+	if u, err := user.LookupId(uidStr); err == nil {
+		home = u.HomeDir
+	}
+	return &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}, home
+}
+
 // caBundlePath and caCertPath return the CA files if they exist. They do not exist
 // until the CA is generated in M3, and returning "" for a missing file is
 // deliberate: pointing a tool at a nonexistent bundle would break TLS verification
@@ -190,12 +222,32 @@ func runProbe(enter, self string) check.ProbeFunc {
 
 		full := append([]string{self}, argv...)
 		cmd := exec.CommandContext(ctx, enter, full...)
+
 		// Hand the resolved CA bundle down rather than letting the probe derive it.
 		// This process already resolved it correctly; the probe is two execs away
 		// and a difference in environment there is invisible until TLS fails.
 		cmd.Env = os.Environ()
 		if b := caBundlePath(); b != "" {
 			cmd.Env = append(cmd.Env, probeBundleEnv+"="+b)
+		}
+
+		// Under sudo, run the probe as the invoking user rather than as root.
+		//
+		// Two reasons, and the first is the important one. A sandboxed process is
+		// never root, so a probe running as root is not measuring what anyone
+		// actually experiences — it has a different home directory, a different
+		// trust configuration, and different filesystem access. Second, it is where
+		// `sudo netjail check` went wrong: the request checks failed TLS verification
+		// while the same checks passed unprivileged, because root resolved trust
+		// differently somewhere along a chain two execs long.
+		//
+		// netjail-enter carries a file capability, which is granted on exec regardless of
+		// uid, so dropping to the user here does not stop it entering the namespace.
+		if cred, home := invokingCredential(); cred != nil {
+			cmd.SysProcAttr = &syscall.SysProcAttr{Credential: cred}
+			if home != "" {
+				cmd.Env = append(cmd.Env, "HOME="+home)
+			}
 		}
 		var stderr strings.Builder
 		cmd.Stderr = &stderr

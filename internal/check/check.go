@@ -333,16 +333,23 @@ func blockedPathBlocked(pol *cspolicy.Policy, probe ProbeFunc) Result {
 	}
 }
 
-// firstLine trims a probe's stderr to something that fits on a report line.
+// firstLine condenses a probe's stderr into a report line.
+//
+// It joins every line rather than keeping the first: an earlier version truncated
+// at the first newline and silently discarded the diagnostics that had been added
+// specifically to explain a failure, which made the report look like the probe had
+// nothing to say.
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return "no detail reported"
 	}
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
+	parts := strings.Split(s, "\n")
+	for i, p := range parts {
+		parts[i] = strings.TrimSpace(p)
 	}
-	const max = 160
+	s = strings.Join(parts, " | ")
+	const max = 400
 	if len(s) > max {
 		s = s[:max] + "…"
 	}
