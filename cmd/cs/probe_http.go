@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gateway/netjail/internal/check"
@@ -19,10 +20,11 @@ import (
 // the origin at all is the fact under test. What matters is distinguishing "the
 // sandbox refused this" from "the sandbox forwarded it".
 func probeHTTP(url string) int {
+	pool, trust := bundlePool()
 	client := &http.Client{
 		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{RootCAs: bundlePool(), MinVersion: tls.VersionTLS12},
+			TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
 		},
 		// Redirects would leave the origin of the final response ambiguous.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -30,14 +32,14 @@ func probeHTTP(url string) int {
 
 	resp, err := client.Get(url)
 	if err != nil {
-		// Name the trust source. A request that dies in the TLS handshake looks
-		// identical to one that could not connect, and the difference is almost
-		// always whether this process could read the CA bundle.
-		trust := "CA bundle " + bundlePath()
-		if bundlePath() == "" {
-			trust = "system roots only (no CA bundle found — interception will fail)"
+		// A request that dies in the TLS handshake looks identical to one that could
+		// not connect, so report both halves: what we were willing to trust, and
+		// what the far end actually presented.
+		fmt.Fprintf(os.Stderr, "cs __probe: %v\n", err)
+		fmt.Fprintf(os.Stderr, "cs __probe: trust=%s\n", trust)
+		if strings.Contains(err.Error(), "certificate") {
+			fmt.Fprintf(os.Stderr, "cs __probe: %s\n", peerIssuer(url))
 		}
-		fmt.Fprintf(os.Stderr, "cs __probe: %v [trust: %s]\n", err, trust)
 		return check.ProbeHTTPFailed
 	}
 	defer resp.Body.Close()
@@ -72,18 +74,46 @@ func bundlePath() string {
 // bundlePool builds a trust pool from the CA bundle if one exists, so an
 // intercepted request verifies. Without it the pool is nil, meaning system roots,
 // which is the correct behaviour when there is no CA to trust.
-func bundlePool() *x509.CertPool {
+//
+// It also returns a description of what happened, because "which certificates do I
+// trust" is the question every interception failure turns out to be about, and
+// reporting only the path was not enough to tell a loaded pool from an empty one.
+func bundlePool() (*x509.CertPool, string) {
 	path := bundlePath()
 	if path == "" {
-		return nil
+		return nil, "system roots only (no CA bundle path)"
 	}
 	body, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return nil, fmt.Sprintf("system roots only (cannot read %s: %v)", path, err)
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(body) {
-		return nil
+		return nil, fmt.Sprintf("system roots only (%s has no usable certificates, %d bytes)", path, len(body))
 	}
-	return pool
+	return pool, fmt.Sprintf("%s (%d subjects)", path, len(pool.Subjects()))
+}
+
+// peerIssuer reports who signed the certificate the far end presents, without
+// verifying it. It answers the question the error message cannot: are we talking to
+// the interception proxy, or did we somehow reach the real origin?
+func peerIssuer(url string) string {
+	host := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
+	if i := strings.IndexAny(host, "/:"); i >= 0 {
+		host = host[:i]
+	}
+	conn, err := tls.Dial("tcp", host+":443", &tls.Config{
+		ServerName:         host,
+		InsecureSkipVerify: true, // diagnostic only: we are reporting the chain, not trusting it
+		MinVersion:         tls.VersionTLS12,
+	})
+	if err != nil {
+		return "could not retrieve peer certificate: " + err.Error()
+	}
+	defer conn.Close()
+	certs := conn.ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return "peer presented no certificate"
+	}
+	return fmt.Sprintf("peer cert subject=%q issuer=%q", certs[0].Subject.CommonName, certs[0].Issuer.CommonName)
 }
