@@ -1,0 +1,179 @@
+package events
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/gateway/netjail/internal/cspolicy"
+)
+
+func allowed() cspolicy.Decision {
+	return cspolicy.Decision{Allow: true, Reason: cspolicy.ReasonAllowed}
+}
+
+func blocked(r cspolicy.Reason) cspolicy.Decision {
+	return cspolicy.Decision{Reason: r}
+}
+
+// The core privacy guarantee. Whatever a caller passes, no query material may
+// survive into the serialized event.
+func TestQueryNeverReachesTheSerializedEvent(t *testing.T) {
+	secrets := []string{
+		"/v1/messages?api_key=sk-ant-supersecret",
+		"/foo?a=secret&token=xyz",
+		"/download#fragment-with-token",
+		"/p?password=hunter2&next=/x?y=z",
+	}
+	for _, path := range secrets {
+		e := New(true, "api.example.com", path, "POST", allowed(), "v1")
+		line := string(e.MarshalLine())
+
+		for _, forbidden := range []string{"secret", "token", "api_key", "password", "hunter2", "?", "#"} {
+			if strings.Contains(line, forbidden) {
+				t.Errorf("event for %q leaked %q:\n%s", path, forbidden, line)
+			}
+		}
+	}
+}
+
+// The struct itself must have no field that could carry request content. This is
+// what makes the guarantee structural rather than a habit.
+func TestEventHasNoFieldsForRequestContent(t *testing.T) {
+	e := New(true, "h", "/p", "GET", allowed(), "v1")
+
+	var m map[string]any
+	if err := json.Unmarshal(e.MarshalLine(), &m); err != nil {
+		t.Fatal(err)
+	}
+
+	allowedKeys := map[string]bool{
+		"timestamp": true, "secure": true, "host": true, "path": true,
+		"method": true, "decision": true, "reason": true, "policy_version": true,
+	}
+	for k := range m {
+		if !allowedKeys[k] {
+			t.Errorf("unexpected field %q in the event; request content must never be persisted", k)
+		}
+	}
+	for _, banned := range []string{"query", "body", "headers", "authorization", "cookie", "url"} {
+		if _, present := m[banned]; present {
+			t.Errorf("event carries a %q field", banned)
+		}
+	}
+}
+
+func TestNewMapsDecision(t *testing.T) {
+	if got := New(false, "h", "/", "GET", allowed(), "").Decision; got != Allow {
+		t.Errorf("Decision = %q, want allow", got)
+	}
+	e := New(false, "h", "/", "GET", blocked(cspolicy.ReasonHostNotWhitelisted), "")
+	if e.Decision != Block {
+		t.Errorf("Decision = %q, want block", e.Decision)
+	}
+	if e.Reason != cspolicy.ReasonHostNotWhitelisted {
+		t.Errorf("Reason = %q", e.Reason)
+	}
+}
+
+func TestHostIsLowercased(t *testing.T) {
+	if got := New(true, "API.Example.COM", "/", "GET", allowed(), "").Host; got != "api.example.com" {
+		t.Errorf("Host = %q, want lowercased", got)
+	}
+}
+
+// Minimal mode is a shield, the target, and a dot. Nothing else — a wall of these
+// has to stay scannable, and literal PASS/BLOCK text defeats that.
+func TestDisplayIsMinimal(t *testing.T) {
+	e := New(true, "api.anthropic.com", "/v1/messages", "POST", allowed(), "")
+	got := e.Display(false, 0)
+
+	if strings.Contains(got, "PASS") || strings.Contains(got, "BLOCK") ||
+		strings.Contains(got, "POST") || strings.Contains(got, "allowed") {
+		t.Errorf("minimal display should carry no status text, got %q", got)
+	}
+	if !strings.Contains(got, "api.anthropic.com/v1/messages") {
+		t.Errorf("display should show host and path, got %q", got)
+	}
+	if !strings.Contains(got, "●") {
+		t.Errorf("display should end with a dot, got %q", got)
+	}
+}
+
+func TestDisplayShieldMarksTLSOnly(t *testing.T) {
+	const shield = "\U0001F6E1"
+	if !strings.Contains(New(true, "h", "/", "GET", allowed(), "").Display(false, 0), shield) {
+		t.Error("an https event should carry the shield")
+	}
+	if strings.Contains(New(false, "h", "/", "GET", allowed(), "").Display(false, 0), shield) {
+		t.Error("a plain http event must not carry the shield")
+	}
+}
+
+func TestDisplayColoursByOutcome(t *testing.T) {
+	const (
+		green = "\033[32m"
+		red   = "\033[31m"
+	)
+	if !strings.Contains(New(false, "h", "/", "GET", allowed(), "").Display(true, 0), green) {
+		t.Error("an allowed event should have a green dot")
+	}
+	if !strings.Contains(New(false, "h", "/", "GET", blocked(cspolicy.ReasonBlockedPath), "").Display(true, 0), red) {
+		t.Error("a blocked event should have a red dot")
+	}
+	// Colour must be suppressible, for pipes and NO_COLOR.
+	if strings.Contains(New(false, "h", "/", "GET", allowed(), "").Display(false, 0), "\033[") {
+		t.Error("colour should be omitted when not requested")
+	}
+}
+
+func TestVerboseShowsReasonForBlocksOnly(t *testing.T) {
+	blockLine := New(true, "h", "/p", "POST", blocked(cspolicy.ReasonBlockedPath), "").Verbose(false)
+	if !strings.Contains(blockLine, "BLOCK") || !strings.Contains(blockLine, "blocked_path") {
+		t.Errorf("verbose block line should name the reason, got %q", blockLine)
+	}
+	passLine := New(true, "h", "/p", "POST", allowed(), "").Verbose(false)
+	if !strings.Contains(passLine, "PASS") {
+		t.Errorf("verbose pass line should say PASS, got %q", passLine)
+	}
+	if strings.Contains(passLine, "allowed") {
+		t.Errorf("verbose pass line should not restate the reason, got %q", passLine)
+	}
+}
+
+// Verbose is more detailed, but it is still a log line and still must not carry a
+// query string.
+func TestVerboseStillHasNoQuery(t *testing.T) {
+	e := New(true, "h", "/p?token=secret", "POST", allowed(), "")
+	if line := e.Verbose(false); strings.Contains(line, "secret") || strings.Contains(line, "?") {
+		t.Errorf("verbose output leaked the query: %q", line)
+	}
+}
+
+func TestMiddleTruncate(t *testing.T) {
+	tests := []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"short", 20, "short"},
+		{"abcdefghij", 10, "abcdefghij"},
+		{"abcdefghij", 5, "ab…hij"[:0] + "ab…ij"},
+		{"abc", 0, "abc"},
+	}
+	for _, tc := range tests {
+		if got := middleTruncate(tc.in, tc.n); got != tc.want {
+			t.Errorf("middleTruncate(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
+		}
+	}
+
+	// Both ends must survive, since the host is at the start and the meaningful
+	// part of a path is usually at the end.
+	got := middleTruncate("api.anthropic.com/very/long/path/to/a/resource", 24)
+	if !strings.HasPrefix(got, "api") || !strings.HasSuffix(got, "resource") {
+		t.Errorf("truncation should keep both ends, got %q", got)
+	}
+	if len([]rune(got)) != 24 {
+		t.Errorf("truncated to %d runes, want 24: %q", len([]rune(got)), got)
+	}
+}

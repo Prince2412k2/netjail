@@ -14,7 +14,9 @@ UNITDIR := /etc/systemd/system
 # modules. NEW_PKGS is what `make check` exercises.
 NEW_PKGS := ./internal/netconf/... ./internal/nsfirewall/... ./internal/netns/... \
             ./internal/nssetup/... ./internal/check/... ./internal/shellenv/... \
-            ./internal/ui/... ./cmd/netjail/... ./cmd/netjail-enter/... ./cmd/netsetup/...
+            ./internal/ui/... ./internal/cspolicy/... ./internal/policystore/... \
+            ./internal/events/... \
+            ./cmd/netjail/... ./cmd/netjail-enter/... ./cmd/netsetup/...
 
 .PHONY: build check test vet fmt install install-check uninstall clean
 
@@ -30,7 +32,7 @@ check: fmt vet test
 # Scoped to the netns backend on purpose: a repo-wide gofmt would reformat the
 # cgroup-backend files and tangle unrelated changes into this work.
 fmt:
-	gofmt -l -w $(shell git ls-files 'internal/netconf/*.go' 'internal/nsfirewall/*.go' 'internal/netns/*.go' 'internal/nssetup/*.go' 'internal/check/*.go' 'internal/shellenv/*.go' 'internal/ui/*.go' 'cmd/netjail/*.go' 'cmd/netjail-enter/*.go' 'cmd/netsetup/*.go')
+	gofmt -l -w $(shell git ls-files 'internal/netconf/*.go' 'internal/nsfirewall/*.go' 'internal/netns/*.go' 'internal/nssetup/*.go' 'internal/check/*.go' 'internal/shellenv/*.go' 'internal/ui/*.go' 'internal/cspolicy/*.go' 'internal/policystore/*.go' 'internal/events/*.go' 'cmd/netjail/*.go' 'cmd/netjail-enter/*.go' 'cmd/netsetup/*.go')
 
 vet:
 	$(GO) vet $(NEW_PKGS)
