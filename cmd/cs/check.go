@@ -29,24 +29,21 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 
-	if fast {
-		if err := check.Fast(cfg); err != nil {
-			fmt.Fprintln(os.Stderr, "NOT contained:", err)
-			return 1
-		}
-		fmt.Println("contained")
-		return 0
-	}
-
-	// The live probes need a way into the namespace. Without cs-enter we can still
-	// report the static checks, which is more useful than refusing outright — but
-	// the probes are reported as failures, not quietly dropped, because an
-	// unverifiable containment claim is not a verified one.
+	// Build the probe first: Fast relies on it for live evidence.
 	var probe check.ProbeFunc
 	if enter, err := resolveEnterPath(); err == nil {
 		if self, err := os.Executable(); err == nil {
 			probe = runProbe(enter, self)
 		}
+	}
+
+	if fast {
+		if err := check.Fast(cfg, probe); err != nil {
+			fmt.Fprintln(os.Stderr, "NOT contained:", err)
+			return 1
+		}
+		fmt.Println("contained")
+		return 0
 	}
 
 	results := check.Full(cfg, probe)
@@ -69,7 +66,10 @@ func cmdCheck(args []string) int {
 		out.Bad(fmt.Sprintf("%d of %d checks FAILED — do not trust this sandbox", failed, len(results)))
 		return 1
 	case skipped > 0:
-		out.Warn(fmt.Sprintf("all active checks passed; %d not yet implemented", skipped))
+		out.Warn(fmt.Sprintf("all runnable checks passed; %d could not run", skipped))
+		if os.Geteuid() != 0 {
+			out.Warn("some checks read the nftables ruleset — run `sudo cs check` for those")
+		}
 		return 0
 	default:
 		out.Good("all checks passed")

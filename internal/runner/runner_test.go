@@ -91,7 +91,7 @@ func TestParseObserveFlags(t *testing.T) {
 }
 
 func TestBuildPolicy(t *testing.T) {
-	pol, err := BuildPolicy([]string{"example.com", "10.0.0.0/8"}, "")
+	pol, err := BuildPolicy([]string{"example.com", "10.0.0.0/8"}, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestBuildPolicy(t *testing.T) {
 }
 
 func TestBuildPolicyInvalidEntry(t *testing.T) {
-	if _, err := BuildPolicy([]string{"not a domain!!"}, ""); err == nil {
+	if _, err := BuildPolicy([]string{"not a domain!!"}, "", ""); err == nil {
 		t.Fatal("expected error for invalid allow entry")
 	}
 }
@@ -253,14 +253,17 @@ type fakeSetupClient struct {
 }
 
 func (f *fakeSetupClient) Setup(api.SetupRequest) (api.SetupResponse, error) { return f.resp, f.err }
-func (f *fakeSetupClient) Close() error                                     { f.closed = true; return nil }
+func (f *fakeSetupClient) Close() error                                      { f.closed = true; return nil }
 
 func TestPreflightAndSetupPingFails(t *testing.T) {
 	origPing, origDial := pingFunc, dialFunc
 	defer func() { pingFunc, dialFunc = origPing, origDial }()
 
 	pingFunc = func(string) error { return os.ErrPermission }
-	dialFunc = func(string) (setupClient, error) { t.Fatal("dial should not be called when ping fails"); return nil, nil }
+	dialFunc = func(string) (setupClient, error) {
+		t.Fatal("dial should not be called when ping fails")
+		return nil, nil
+	}
 
 	var errOut bytes.Buffer
 	_, _, ok := preflightAndSetup(&errOut, api.Policy{}, "curl", api.ModeEnforce, "")

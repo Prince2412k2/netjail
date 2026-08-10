@@ -1,0 +1,394 @@
+<title>NetJail — Local Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-2: #1e222b;
+    --border: #2a2f3a;
+    --fg: #e6e8ec;
+    --muted: #9aa3b2;
+    --accent: #5aa9ff;
+    --allow: #4ade80;
+    --block: #f87171;
+    --warn-bg: #3a2a12;
+    --warn-border: #7a5a1e;
+    --warn-fg: #f4c66a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  header .spacer { flex: 1; }
+  header a { color: var(--accent); text-decoration: none; font-size: 12px; }
+  .banner {
+    margin: 14px 20px 0;
+    padding: 10px 14px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-fg);
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  .banner strong { color: #ffd98a; }
+  main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 16px 20px 40px;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    min-width: 0;
+  }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 12px; }
+  .full { grid-column: 1 / -1; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  td.wrap, th.wrap { white-space: normal; word-break: break-all; }
+  .tablewrap { overflow-x: auto; }
+  button {
+    font: inherit;
+    background: var(--panel-2);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #06121f; border-color: var(--accent); font-weight: 600; }
+  button.danger:hover { border-color: var(--block); color: var(--block); }
+  input[type=text], textarea {
+    font: inherit;
+    width: 100%;
+    background: var(--panel-2);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 9px;
+  }
+  textarea { min-height: 120px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  label.field { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12px; }
+  label.check { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .profile-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+  .profile-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+  .profile-item:hover { border-color: var(--accent); }
+  .profile-item.active { border-color: var(--accent); background: var(--panel-2); }
+  .muted { color: var(--muted); }
+  .logbox {
+    background: #0a0c10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    height: 320px;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+  .logline { padding: 1px 0; border-bottom: 1px solid #14171d; white-space: pre-wrap; word-break: break-all; }
+  .logline.allow { color: var(--allow); }
+  .logline.block { color: var(--block); }
+  .logline.dns { color: var(--accent); }
+  .status { font-size: 12px; color: var(--muted); margin-left: 8px; }
+  .err { color: var(--block); font-size: 12px; min-height: 16px; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+</style>
+
+<header>
+  <h1>NetJail</h1>
+  <span class="sub">local dashboard</span>
+  <span class="spacer"></span>
+  <a href="/logout">log out</a>
+</header>
+
+<div class="banner">
+  <strong>Local admin tool.</strong> This dashboard is served on loopback only and MUST NOT be
+  exposed beyond <code>127.0.0.1</code>/<code>::1</code>. Access is gated by a bearer token the
+  daemon writes for local admins; full sudo-password/PAM authentication is planned hardening
+  (PAM requires cgo, which conflicts with the static build).
+</div>
+
+<main>
+  <section class="panel full">
+    <h2>Tracked processes <span id="procs-status" class="status"></span></h2>
+    <div class="tablewrap">
+      <table id="procs">
+        <thead>
+          <tr><th>PID</th><th>Binary</th><th>Policy source</th><th>Run ID</th><th>Started</th><th></th></tr>
+        </thead>
+        <tbody id="procs-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Profiles</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="btn-new">New profile</button>
+      <button id="btn-reload-profiles">Reload</button>
+    </div>
+    <div id="profile-list" class="profile-list"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Profile editor</h2>
+    <div class="err" id="editor-err"></div>
+    <label class="field" for="p-name">Name (letters, digits, dash, underscore)</label>
+    <input type="text" id="p-name" placeholder="work" autocomplete="off">
+    <label class="field" for="p-allow">Allow entries (one per line: IP, CIDR, domain, or *.wildcard)</label>
+    <textarea id="p-allow" placeholder="api.anthropic.com&#10;*.githubusercontent.com&#10;10.0.0.0/8"></textarea>
+    <div class="row" style="margin-top:10px">
+      <label class="check"><input type="checkbox" id="p-dns"> log DNS</label>
+      <label class="check"><input type="checkbox" id="p-conn"> log connections</label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="btn-save">Save</button>
+      <button class="danger" id="btn-delete">Delete</button>
+      <span class="status" id="editor-status"></span>
+    </div>
+  </section>
+
+  <section class="panel full">
+    <h2>Connection log</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input type="text" id="log-runid" placeholder="run ID" style="max-width:280px" autocomplete="off">
+      <button class="primary" id="btn-log-start">Stream</button>
+      <button id="btn-log-stop">Stop</button>
+      <button id="btn-log-clear">Clear</button>
+      <span class="status" id="log-status"></span>
+    </div>
+    <div class="logbox" id="logbox"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  function el(id) { return document.getElementById(id); }
+
+  async function api(path, opts) {
+    const res = await fetch(path, Object.assign({ credentials: "same-origin" }, opts || {}));
+    if (res.status === 401) {
+      window.location = "/login";
+      throw new Error("unauthorized");
+    }
+    return res;
+  }
+
+  // ---- tracked processes ----------------------------------------------------
+  async function loadProcs() {
+    try {
+      const res = await api("/api/procs");
+      const procs = await res.json();
+      const body = el("procs-body");
+      body.innerHTML = "";
+      if (!procs || procs.length === 0) {
+        body.innerHTML = '<tr><td colspan="6" class="muted">No tracked processes.</td></tr>';
+      } else {
+        for (const p of procs) {
+          const tr = document.createElement("tr");
+          const started = p.StartedAtUnix ? new Date(p.StartedAtUnix * 1000).toLocaleString() : "";
+          tr.innerHTML =
+            "<td>" + esc(p.PID) + "</td>" +
+            "<td class='wrap'>" + esc(p.Binary) + "</td>" +
+            "<td>" + esc(p.PolicySource) + "</td>" +
+            "<td class='wrap'>" + esc(p.RunID) + "</td>" +
+            "<td>" + esc(started) + "</td>" +
+            "<td></td>";
+          const btn = document.createElement("button");
+          btn.textContent = "logs";
+          btn.onclick = function () { el("log-runid").value = p.RunID; startLog(); };
+          tr.lastElementChild.appendChild(btn);
+          body.appendChild(tr);
+        }
+      }
+      el("procs-status").textContent = "updated " + new Date().toLocaleTimeString();
+    } catch (e) { /* redirected on 401 */ }
+  }
+
+  // ---- profiles -------------------------------------------------------------
+  let activeProfile = null;
+
+  async function loadProfiles() {
+    const res = await api("/api/profiles");
+    const data = await res.json();
+    const list = el("profile-list");
+    list.innerHTML = "";
+    const names = (data && data.profiles) || [];
+    if (names.length === 0) {
+      list.innerHTML = '<div class="muted">No profiles yet. Create one on the right.</div>';
+      return;
+    }
+    for (const name of names) {
+      const item = document.createElement("div");
+      item.className = "profile-item" + (name === activeProfile ? " active" : "");
+      const label = document.createElement("span");
+      label.textContent = name;
+      item.appendChild(label);
+      item.onclick = function () { openProfile(name); };
+      list.appendChild(item);
+    }
+  }
+
+  async function openProfile(name) {
+    const res = await api("/api/profiles/" + encodeURIComponent(name));
+    if (!res.ok) { setEditorErr("Could not load profile: " + res.status); return; }
+    const p = await res.json();
+    activeProfile = name;
+    el("p-name").value = p.name || name;
+    el("p-allow").value = (p.allow || []).join("\n");
+    el("p-dns").checked = !!(p.logging && p.logging.dns);
+    el("p-conn").checked = !!(p.logging && p.logging.connections);
+    setEditorErr("");
+    el("editor-status").textContent = "loaded " + name;
+    loadProfiles();
+  }
+
+  function newProfile() {
+    activeProfile = null;
+    el("p-name").value = "";
+    el("p-allow").value = "";
+    el("p-dns").checked = true;
+    el("p-conn").checked = true;
+    setEditorErr("");
+    el("editor-status").textContent = "";
+    loadProfiles();
+    el("p-name").focus();
+  }
+
+  async function saveProfile() {
+    const name = el("p-name").value.trim();
+    if (!name) { setEditorErr("Name is required."); return; }
+    const allow = el("p-allow").value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+    const payload = { allow: allow, logging: { dns: el("p-dns").checked, connections: el("p-conn").checked } };
+    const res = await api("/api/profiles/" + encodeURIComponent(name), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(function () { return {}; });
+      setEditorErr(body.error || ("save failed: " + res.status));
+      return;
+    }
+    activeProfile = name;
+    setEditorErr("");
+    el("editor-status").textContent = "saved " + name;
+    loadProfiles();
+  }
+
+  async function deleteProfile() {
+    const name = el("p-name").value.trim();
+    if (!name) { setEditorErr("Name is required."); return; }
+    if (!confirm("Delete profile \"" + name + "\"? This removes the file on disk.")) return;
+    const res = await api("/api/profiles/" + encodeURIComponent(name), { method: "DELETE" });
+    if (!res.ok) {
+      const body = await res.json().catch(function () { return {}; });
+      setEditorErr(body.error || ("delete failed: " + res.status));
+      return;
+    }
+    if (activeProfile === name) newProfile();
+    el("editor-status").textContent = "deleted " + name;
+    loadProfiles();
+  }
+
+  function setEditorErr(msg) { el("editor-err").textContent = msg; }
+
+  // ---- connection log stream ------------------------------------------------
+  let logSource = null;
+
+  function startLog() {
+    stopLog();
+    const runID = el("log-runid").value.trim();
+    if (!runID) { el("log-status").textContent = "enter a run ID"; return; }
+    el("log-status").textContent = "streaming " + runID + "…";
+    logSource = new EventSource("/api/logs/" + encodeURIComponent(runID) + "?follow=1", { withCredentials: true });
+    logSource.onmessage = function (ev) { appendLog(ev.data); };
+    logSource.addEventListener("eof", function () { el("log-status").textContent = "end of log"; stopLog(); });
+    logSource.onerror = function () { el("log-status").textContent = "stream closed"; };
+  }
+
+  function stopLog() {
+    if (logSource) { logSource.close(); logSource = null; }
+  }
+
+  function appendLog(raw) {
+    if (!raw) return;
+    const box = el("logbox");
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+    const div = document.createElement("div");
+    div.className = "logline " + classify(raw);
+    div.textContent = format(raw);
+    box.appendChild(div);
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  // Best-effort: the daemon writes ConnEvent/DNSEvent JSONL; we do not assume a
+  // fixed field casing, so we lower-case keys and pick what we recognise.
+  function lower(obj) {
+    const out = {};
+    for (const k in obj) out[k.toLowerCase()] = obj[k];
+    return out;
+  }
+  function classify(raw) {
+    let o;
+    try { o = lower(JSON.parse(raw)); } catch (e) { return ""; }
+    if (o.action === "block") return "block";
+    if (o.action === "allow") return "allow";
+    if ("ips" in o || o.err !== undefined && o.domain !== undefined && !("action" in o)) return "dns";
+    return "";
+  }
+  function format(raw) {
+    let o;
+    try { o = lower(JSON.parse(raw)); } catch (e) { return raw; }
+    const t = o.timeunixnano ? new Date(o.timeunixnano / 1e6).toLocaleTimeString() : "";
+    if ("action" in o) {
+      const host = o.domain || o.sni || "";
+      const dest = o.ip + (o.port ? ":" + o.port : "");
+      return [t, o.action.toUpperCase(), dest, host ? "(" + host + ")" : "", o.alpn ? "[" + o.alpn + "]" : ""].filter(Boolean).join(" ");
+    }
+    if ("ips" in o || "domain" in o) {
+      const ips = Array.isArray(o.ips) ? o.ips.join(", ") : "";
+      return [t, "DNS", o.domain, ips ? "-> " + ips : "", o.err ? "ERR " + o.err : ""].filter(Boolean).join(" ");
+    }
+    return raw;
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // ---- wiring ---------------------------------------------------------------
+  el("btn-new").onclick = newProfile;
+  el("btn-reload-profiles").onclick = loadProfiles;
+  el("btn-save").onclick = saveProfile;
+  el("btn-delete").onclick = deleteProfile;
+  el("btn-log-start").onclick = startLog;
+  el("btn-log-stop").onclick = function () { stopLog(); el("log-status").textContent = "stopped"; };
+  el("btn-log-clear").onclick = function () { el("logbox").innerHTML = ""; };
+
+  loadProcs();
+  loadProfiles();
+  setInterval(loadProcs, 3000);
+})();
+</script>

@@ -94,6 +94,13 @@ func RenderNS(c netconf.Config) string {
 // whatever Docker, ufw or libvirt have installed, rather than fighting them: the
 // chain policy stays accept so bystander traffic is untouched, and only traffic
 // on the sandbox veth is dropped.
+//
+// There is deliberately no NAT chain here. An earlier version carried a
+// postrouting rule that matched the sandbox subnet and returned, purely to
+// document intent — but a `return` exits only its own chain, so it guaranteed
+// nothing while adding a chain registration that can fail. The real guarantee is
+// that no masquerade rule anywhere matches the sandbox subnet, which
+// internal/check verifies by parsing the live ruleset.
 func RenderHost(c netconf.Config) string {
 	var b strings.Builder
 
@@ -102,15 +109,6 @@ func RenderHost(c netconf.Config) string {
 	b.WriteString("    type filter hook forward priority -200; policy accept;\n")
 	fmt.Fprintf(&b, "    iifname %q counter comment \"cs-no-forward-in\" drop\n", c.HostIf)
 	fmt.Fprintf(&b, "    oifname %q ct state new counter comment \"cs-no-forward-out\" drop\n", c.HostIf)
-	b.WriteString("  }\n\n")
-
-	b.WriteString("  chain postrouting {\n")
-	b.WriteString("    type nat hook postrouting priority -200; policy accept;\n")
-	// A `return` only exits this chain, so this rule is a counter and a statement
-	// of intent rather than a hard guarantee. The hard guarantee is that no
-	// masquerade rule matching the sandbox subnet exists anywhere, which
-	// internal/check verifies directly against the live ruleset.
-	fmt.Fprintf(&b, "    ip saddr %s counter comment \"cs-no-nat\" return\n", c.Subnet())
 	b.WriteString("  }\n")
 	b.WriteString("}\n")
 
@@ -119,24 +117,38 @@ func RenderHost(c netconf.Config) string {
 
 // ApplyHost installs the host ruleset. Must run in the host namespace as root.
 func ApplyHost(c netconf.Config) error {
-	if err := nft(nil, RenderHost(c)); err != nil {
-		return fmt.Errorf("nsfirewall: applying host ruleset: %w", err)
-	}
-	return nil
+	return apply(nil, RenderHost(c), "host")
 }
 
 // ApplyNS installs the namespace ruleset by running nft inside the namespace.
 func ApplyNS(c netconf.Config) error {
-	if err := nft([]string{"ip", "netns", "exec", c.Namespace}, RenderNS(c)); err != nil {
-		return fmt.Errorf("nsfirewall: applying namespace ruleset: %w", err)
+	return apply([]string{"ip", "netns", "exec", c.Namespace}, RenderNS(c), "namespace")
+}
+
+// apply dry-runs a ruleset before installing it.
+//
+// `nft -c` parses and checks kernel support without committing anything, so a
+// syntax error or an unsupported chain type names itself here instead of arriving
+// as a bare non-zero exit from the real apply. The cost is one extra process per
+// setup, which happens once at boot.
+func apply(prefix []string, ruleset, what string) error {
+	if err := nft(prefix, ruleset, true); err != nil {
+		return fmt.Errorf("nsfirewall: %s ruleset is not valid on this kernel: %w\n--- ruleset ---\n%s", what, err, ruleset)
+	}
+	if err := nft(prefix, ruleset, false); err != nil {
+		return fmt.Errorf("nsfirewall: applying %s ruleset: %w", what, err)
 	}
 	return nil
 }
 
 // nft feeds a ruleset to `nft -f -`, optionally wrapped in a prefix command such
-// as `ip netns exec <ns>`.
-func nft(prefix []string, ruleset string) error {
-	argv := append(append([]string{}, prefix...), "nft", "-f", "-")
+// as `ip netns exec <ns>`. When dryRun is set, -c makes nft check without applying.
+func nft(prefix []string, ruleset string, dryRun bool) error {
+	argv := append(append([]string{}, prefix...), "nft")
+	if dryRun {
+		argv = append(argv, "-c")
+	}
+	argv = append(argv, "-f", "-")
 
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()

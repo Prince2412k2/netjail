@@ -88,7 +88,7 @@ func RunCmd(args []string, stderr io.Writer) int {
 		return 2
 	}
 
-	pol, err := BuildPolicy(flags.Allow, flags.Policy)
+	pol, err := BuildPolicy(flags.Allow, flags.Policy, flags.Profile)
 	if err != nil {
 		fmt.Fprintln(stderr, "netjail:", err)
 		return 2

@@ -40,7 +40,13 @@ func cmdStatus(args []string) int {
 
 	// Containment is reported as a single line because it is a single question:
 	// either every layer holds or the sandbox should not be used.
-	containErr := check.Fast(cfg)
+	var probe check.ProbeFunc
+	if enter, err := resolveEnterPath(); err == nil {
+		if self, err := os.Executable(); err == nil {
+			probe = runProbe(enter, self)
+		}
+	}
+	containErr := check.Fast(cfg, probe)
 	report("firewall", "enforced", "NOT enforced", detailOf(containErr), containErr == nil)
 	report("direct egress", "unavailable", "POSSIBLE", "", containErr == nil)
 

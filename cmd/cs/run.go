@@ -110,18 +110,29 @@ func launch(argv []string, opts shellenv.Options, extraEnv []string) int {
 		return 1
 	}
 
-	// Preflight. Nothing is executed until containment is proven, and there is no
-	// flag to skip this: a launch that cannot verify its own containment is
-	// exactly the launch that must not happen.
-	if err := check.Fast(cfg); err != nil {
-		fmt.Fprintf(os.Stderr, "cs: refusing to launch — containment not verified\n     %v\n", err)
-		fmt.Fprintln(os.Stderr, "     run `netjail check` for detail")
-		return 1
-	}
-
 	enter, err := resolveEnterPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	// Preflight. Nothing is executed until containment is observed — not asserted:
+	// the probe makes a real connection attempt from inside the namespace and
+	// requires it to fail. There is no flag to skip this, because a launch that
+	// cannot verify its own containment is exactly the launch that must not happen.
+	//
+	// The cost is one short-lived process, and it is cheap in the case that
+	// matters: a default-drop output chain rejects the connect with EPERM
+	// immediately rather than letting it time out.
+	if self, err := os.Executable(); err == nil {
+		err = check.Fast(cfg, runProbe(enter, self))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cs: refusing to launch — containment not verified\n     %v\n", err)
+			fmt.Fprintln(os.Stderr, "     run `netjail check` for detail")
+			return 1
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "cs: refusing to launch — cannot locate own binary to run the containment probe")
 		return 1
 	}
 

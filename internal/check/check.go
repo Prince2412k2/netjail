@@ -55,16 +55,39 @@ type Result struct {
 	Detail string
 }
 
-// Fast runs the subset of checks that are cheap enough to gate every launch and
-// that together establish the core invariant: the namespace exists, its rules are
-// installed, and the host will not forward or NAT its packets onward.
+// Fast gates every sandbox launch. It must be runnable by an ordinary user, since
+// that is who launches sandboxes.
 //
-// It deliberately does not run live probes; those cost hundreds of milliseconds
-// and belong in Full.
-func Fast(c netconf.Config) error {
-	for _, r := range []Result{
+// That constraint rules out reading the nftables ruleset, which needs CAP_NET_ADMIN
+// — those inspections live in Privileged. What is left is stronger evidence
+// anyway: a live connection attempt proves packets actually die, where reading a
+// rule only proves a rule was written. The probe is also cheap in the case that
+// matters, because a default-drop output chain rejects the connect immediately
+// with EPERM rather than letting it time out.
+//
+// probe may be nil, in which case only the static checks run. Callers gating a
+// launch must pass one; a nil probe means containment is asserted, not observed.
+func Fast(c netconf.Config, probe ProbeFunc) error {
+	results := []Result{
 		namespaceExists(c),
 		hostForwardingDisabled(c),
+	}
+	if probe != nil {
+		results = append(results, directTCPBlocked(c, probe))
+	}
+	for _, r := range results {
+		if r.Status != Pass {
+			return fmt.Errorf("%s: %s", r.Name, r.Detail)
+		}
+	}
+	return nil
+}
+
+// Privileged runs the checks that require CAP_NET_ADMIN to read the live nftables
+// ruleset. netsetup runs these immediately after building the namespace, which is
+// the moment they matter most; `sudo netjail check` runs them on demand.
+func Privileged(c netconf.Config) error {
+	for _, r := range []Result{
 		hostGuardInstalled(c),
 		noMasqueradeForSubnet(c),
 		namespaceRulesInstalled(c),
@@ -86,9 +109,25 @@ func Full(c netconf.Config, probe ProbeFunc) []Result {
 	results := []Result{
 		namespaceExists(c),
 		hostForwardingDisabled(c),
-		hostGuardInstalled(c),
-		noMasqueradeForSubnet(c),
-		namespaceRulesInstalled(c),
+	}
+
+	// The ruleset inspections need CAP_NET_ADMIN. Reporting them as "not run"
+	// rather than "failed" keeps an ordinary user's output honest: they have not
+	// been disproved, they have not been checked.
+	if os.Geteuid() == 0 {
+		results = append(results,
+			hostGuardInstalled(c),
+			noMasqueradeForSubnet(c),
+			namespaceRulesInstalled(c),
+		)
+	} else {
+		for _, name := range []string{
+			"host guard rules installed",
+			"no NAT for sandbox subnet",
+			"namespace rules installed",
+		} {
+			results = append(results, Result{name, Skip, "reads the nftables ruleset; run: sudo netjail check"})
+		}
 	}
 
 	// Live egress probes. These are the assertions that actually matter: the

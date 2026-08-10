@@ -47,9 +47,10 @@ func run(args []string) int {
 			}
 			return 1
 		}
-		// Prove the result rather than assume it. If setup reported success but
-		// containment does not verify, that is a failure.
-		if err := check.Fast(cfg); err != nil {
+		// Prove the result rather than assume it. Running as root, this is the one
+		// moment the nftables inspections are available, so they run here even
+		// though an unprivileged `netjail run` cannot repeat them.
+		if err := firstError(check.Fast(cfg, nil), check.Privileged(cfg)); err != nil {
 			fmt.Fprintln(os.Stderr, "netsetup: setup completed but containment did not verify:", err)
 			if derr := nssetup.Down(cfg); derr != nil {
 				fmt.Fprintln(os.Stderr, "netsetup: cleanup after failed verification:", derr)
@@ -68,7 +69,7 @@ func run(args []string) int {
 		return 0
 
 	case "verify":
-		if err := check.Fast(cfg); err != nil {
+		if err := firstError(check.Fast(cfg, nil), check.Privileged(cfg)); err != nil {
 			fmt.Fprintln(os.Stderr, "netsetup: NOT contained:", err)
 			return 1
 		}
@@ -86,6 +87,15 @@ func run(args []string) int {
 		usage()
 		return 2
 	}
+}
+
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func usage() {

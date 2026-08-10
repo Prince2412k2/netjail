@@ -58,8 +58,13 @@ func Up(c netconf.Config) error {
 	// forwarding is what stops the host routing the namespace's packets onward
 	// even when a global net.ipv4.ip_forward=1 is present, which it will be on any
 	// workstation that has ever run Docker.
+	// IPv6 is disabled best-effort: if the kernel has IPv6 compiled out or
+	// disabled at boot the sysctl does not exist, and its absence means there is
+	// nothing to turn off. Failing setup over it would be refusing to build a
+	// namespace because it is already safer than we asked for.
+	optional("sysctl", "-qw", "net.ipv6.conf."+c.HostIf+".disable_ipv6=1")
+
 	for key, val := range map[string]string{
-		"net.ipv6.conf." + c.HostIf + ".disable_ipv6":     "1",
 		"net.ipv4.conf." + c.HostIf + ".forwarding":       "0",
 		"net.ipv4.conf." + c.HostIf + ".rp_filter":        "1",
 		"net.ipv4.conf." + c.HostIf + ".proxy_arp":        "0",
@@ -90,9 +95,7 @@ func Up(c netconf.Config) error {
 		"net.ipv6.conf.all.disable_ipv6",
 		"net.ipv6.conf.default.disable_ipv6",
 	} {
-		if err := run("ip", "netns", "exec", c.Namespace, "sysctl", "-qw", key+"=1"); err != nil {
-			return err
-		}
+		optional("ip", "netns", "exec", c.Namespace, "sysctl", "-qw", key+"=1")
 	}
 	if err := run("ip", "-n", c.Namespace, "addr", "add", fmt.Sprintf("%s/%d", c.NSIP, c.PrefixLen), "dev", c.NSIf); err != nil {
 		return err
@@ -166,6 +169,14 @@ func Down(c netconf.Config) error {
 		return fmt.Errorf("nssetup: teardown incomplete: %s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// optional runs a command whose failure is not fatal, reporting it so a missing
+// kernel feature is visible in the journal rather than silent.
+func optional(argv ...string) {
+	if err := run(argv...); err != nil {
+		fmt.Fprintf(os.Stderr, "nssetup: optional step failed (continuing): %v\n", err)
+	}
 }
 
 func run(argv ...string) error {
