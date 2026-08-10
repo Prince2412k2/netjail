@@ -1,0 +1,117 @@
+package nsfirewall
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gateway/netjail/internal/netconf"
+)
+
+// The namespace output chain must default to drop. Everything else in the design
+// assumes it; if this line ever regresses, the namespace becomes a normal host
+// with a few redirect rules.
+func TestNSOutputChainDefaultsToDrop(t *testing.T) {
+	got := RenderNS(netconf.Default())
+	if !strings.Contains(got, "type filter hook output priority filter; policy drop;") {
+		t.Fatalf("namespace output chain is not default-drop:\n%s", got)
+	}
+}
+
+// The nat hook must run at a lower priority number than the filter hook, so a
+// redirected packet reaches the filter chain already rewritten to the proxy
+// address. If these ever invert, every redirect rule stops matching and the
+// sandbox loses all connectivity — fail-closed, but broken.
+func TestNATRunsBeforeFilter(t *testing.T) {
+	got := RenderNS(netconf.Default())
+	if !strings.Contains(got, "type nat hook output priority -100;") {
+		t.Fatalf("nat output hook is not at priority -100:\n%s", got)
+	}
+}
+
+func TestNSRedirectsOnlyWebAndDNS(t *testing.T) {
+	c := netconf.Default()
+	got := RenderNS(c)
+
+	for _, want := range []string{
+		"udp dport 53 dnat to 10.99.7.1:5353",
+		"tcp dport 80 dnat to 10.99.7.1:8080",
+		"tcp dport 443 dnat to 10.99.7.1:8443",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing redirect %q", want)
+		}
+	}
+	// Any other port must have no redirect, so it falls through to the drop.
+	if strings.Contains(got, "dport 22") || strings.Contains(got, "dport 4444") {
+		t.Error("ruleset redirects a port it should be dropping")
+	}
+}
+
+// The namespace may only reach the proxy's three ports on the host address.
+func TestNSAcceptsOnlyProxyPorts(t *testing.T) {
+	c := netconf.Default()
+	got := RenderNS(c)
+
+	if !strings.Contains(got, "ip daddr 10.99.7.1 tcp dport { 8080, 8443 } accept") {
+		t.Errorf("missing the proxy TCP accept rule:\n%s", got)
+	}
+	if !strings.Contains(got, "ip daddr 10.99.7.1 udp dport 5353 accept") {
+		t.Errorf("missing the DNS stub accept rule:\n%s", got)
+	}
+	// The accept rules must be scoped to the host address. An unqualified port
+	// accept would let the sandbox reach port 8443 anywhere on the Internet.
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, "accept") && strings.Contains(line, "dport") {
+			if !strings.Contains(line, "ip daddr 10.99.7.1") {
+				t.Errorf("port accept rule is not scoped to the proxy address: %q", line)
+			}
+		}
+	}
+}
+
+// The host ruleset is the layer that survives the namespace ruleset being flushed,
+// so it must not reference the namespace tables in any way.
+func TestHostGuardIsIndependentOfNamespace(t *testing.T) {
+	got := RenderHost(netconf.Default())
+	for _, forbidden := range []string{NSTableFilter, NSTableNAT} {
+		if strings.Contains(got, forbidden) {
+			t.Errorf("host ruleset references namespace table %q; the layers must be independent", forbidden)
+		}
+	}
+}
+
+func TestHostGuardDropsForwardingBothWays(t *testing.T) {
+	c := netconf.Default()
+	got := RenderHost(c)
+
+	if !strings.Contains(got, `iifname "cs-host0" counter comment "cs-no-forward-in" drop`) {
+		t.Errorf("missing inbound forward drop:\n%s", got)
+	}
+	if !strings.Contains(got, `oifname "cs-host0" ct state new counter comment "cs-no-forward-out" drop`) {
+		t.Errorf("missing outbound forward drop:\n%s", got)
+	}
+	// A negative priority is what puts this ahead of Docker's and ufw's chains.
+	if !strings.Contains(got, "type filter hook forward priority -200;") {
+		t.Errorf("forward chain must run ahead of other rulesets:\n%s", got)
+	}
+	// The chain policy stays accept so bystander traffic on other interfaces is
+	// untouched; only the sandbox veth is dropped.
+	if !strings.Contains(got, "priority -200; policy accept;") {
+		t.Errorf("host chain policy must be accept so it composes with other tools:\n%s", got)
+	}
+}
+
+func TestRenderFollowsConfig(t *testing.T) {
+	c := netconf.Default()
+	c.HostIf = "test-veth"
+	c.HTTPSPort = 19443
+
+	host := RenderHost(c)
+	if !strings.Contains(host, `"test-veth"`) {
+		t.Errorf("host ruleset ignored the configured interface name")
+	}
+	ns := RenderNS(c)
+	if !strings.Contains(ns, "19443") {
+		t.Errorf("namespace ruleset ignored the configured proxy port")
+	}
+}

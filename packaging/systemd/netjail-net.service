@@ -1,0 +1,22 @@
+[Unit]
+Description=netjail containment namespace and firewall rules
+Documentation=file:///usr/share/doc/netjail/README.md
+# network-pre.target orders this before NetworkManager and friends touch the
+# routing table, so the guard rules exist before anything else can forward.
+After=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/netjail/netsetup up
+ExecStop=/usr/libexec/netjail/netsetup down
+ExecReload=/usr/libexec/netjail/netsetup verify
+
+# A failed setup tears itself down (see cmd/netsetup), so a failure here leaves no
+# namespace rather than a half-built one. Not restarting on failure is deliberate:
+# retrying a setup that verified as uncontained would be the wrong instinct.
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
