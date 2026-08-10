@@ -190,7 +190,13 @@ func runProbe(enter, self string) check.ProbeFunc {
 
 		full := append([]string{self}, argv...)
 		cmd := exec.CommandContext(ctx, enter, full...)
+		// Hand the resolved CA bundle down rather than letting the probe derive it.
+		// This process already resolved it correctly; the probe is two execs away
+		// and a difference in environment there is invisible until TLS fails.
 		cmd.Env = os.Environ()
+		if b := caBundlePath(); b != "" {
+			cmd.Env = append(cmd.Env, probeBundleEnv+"="+b)
+		}
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
 

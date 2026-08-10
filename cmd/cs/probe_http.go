@@ -33,8 +33,8 @@ func probeHTTP(url string) int {
 		// Name the trust source. A request that dies in the TLS handshake looks
 		// identical to one that could not connect, and the difference is almost
 		// always whether this process could read the CA bundle.
-		trust := "CA bundle " + caBundlePath()
-		if caBundlePath() == "" {
+		trust := "CA bundle " + bundlePath()
+		if bundlePath() == "" {
 			trust = "system roots only (no CA bundle found — interception will fail)"
 		}
 		fmt.Fprintf(os.Stderr, "cs __probe: %v [trust: %s]\n", err, trust)
@@ -52,11 +52,28 @@ func probeHTTP(url string) int {
 	return check.ProbeHTTPReached
 }
 
+// probeBundleEnv carries the CA bundle path from the process that launched the
+// probe. The launcher has already resolved it — it read the policy from the same
+// directory — so the probe must not work it out again: it is reached through
+// netjail-enter, and any difference in environment along the way would silently
+// downgrade it to system roots, which then rejects the intercepted certificate and
+// looks exactly like a connection failure.
+const probeBundleEnv = "NETJAIL_PROBE_CA_BUNDLE"
+
+// bundlePath returns the CA bundle to trust: the one handed down if present,
+// otherwise the one this process can derive.
+func bundlePath() string {
+	if p := os.Getenv(probeBundleEnv); p != "" {
+		return p
+	}
+	return caBundlePath()
+}
+
 // bundlePool builds a trust pool from the CA bundle if one exists, so an
 // intercepted request verifies. Without it the pool is nil, meaning system roots,
 // which is the correct behaviour when there is no CA to trust.
 func bundlePool() *x509.CertPool {
-	path := caBundlePath()
+	path := bundlePath()
 	if path == "" {
 		return nil
 	}
