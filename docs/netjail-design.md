@@ -192,7 +192,7 @@ anything.
 | WebSocket | handshake URL is host + path filtered; frames relayed uninspected after `101` |
 | HTTP/2 | client side is HTTP/1.1 by ALPN; upstream may be h2 |
 | QUIC / HTTP3 | UDP dropped → clients fall back to TCP and are filtered. **No bypass.** |
-| DNS | sinkholed for resolvers that speak DNS: every A query answers with the proxy address, AAAA is NODATA, all other types NOTIMP. `netjail-enter` bind-mounts the namespace `resolv.conf` so those resolvers are pointed at the stub. **glibc bypasses this** — see Known limits. |
+| DNS | sinkholed: every A query answers with the proxy address, AAAA is NODATA, all other types NOTIMP. `netjail-enter` bind-mounts the namespace `resolv.conf` so resolvers are pointed at the stub, and blocks the host resolver sockets so an nsswitch module cannot route around it. |
 | Raw TCP, other ports | dropped (includes SSH, SMTP, Postgres, Redis) |
 | Raw TCP to an IP on 443 | redirected to the proxy; no SNI → `unsupported_protocol`, closed |
 | UDP, any port but 53 | dropped |
@@ -301,19 +301,23 @@ The privacy guarantee was checked against the whole accumulated log: no `?`, no
 
 ## Known limits
 
-- **Unix sockets are not isolated.** `/run` is shared, so a process that can reach
-  `/var/run/docker.sock` or the `systemd --user` bus can escape entirely. This is
-  the real gap: `netjail` is a strong control against telemetry, dependency
-  exfiltration and prompt-injected callbacks; it is **not** an airtight boundary
-  against code that specifically targets it. Mitigation is an AppArmor profile,
-  not yet written.
-- **glibc name resolution bypasses the DNS sinkhole.** On a systemd-resolved
-  machine, `nss-resolve` asks the host resolver over a unix socket in `/run`
-  rather than sending a DNS packet, so glibc-based tools resolve real addresses.
-  Containment is unaffected — every connection is redirected to the proxy whatever
-  was resolved, and the proxy decides from the SNI — but **DNS-based exfiltration
-  remains possible** through that socket. Same class as the `docker.sock` gap, and
-  closed by the same AppArmor work.
+- **Unix sockets are not isolated by a network namespace.** `/run` is the same
+  filesystem inside and out, so asking a host daemon to do the networking sidesteps
+  the design entirely. `netjail-enter` now blocks the known vectors — docker, podman,
+  containerd, snapd, the session and system D-Bus, systemd-resolved, avahi, libvirt
+  — by bind-mounting `/dev/null` over each socket inside the process's private
+  mount namespace. The host's own sockets are untouched; the mount is private.
+- **Socket blocking is a deny-list, not a boundary.** The vectors that exist on an
+  ordinary workstation are covered, but a host daemon that is not on the list, with
+  a socket under `/run` and the ability to make outbound connections, is still an
+  escape. Only hiding `/run` entirely would be a boundary, and that is the
+  filesystem isolation this tool exists to avoid.
+- **Blocking the user D-Bus has side effects.** A credential helper backed by
+  libsecret cannot reach the keyring, so `git push` may prompt instead of reading a
+  stored token. `systemd-run --user` — the reason it is blocked — stops working too.
+- **`$SSH_AUTH_SOCK` is deliberately left reachable**, so commit signing keeps
+  working. SSH egress is dropped at the firewall anyway, so the agent is not an
+  exfiltration path.
 - **The filesystem is not isolated**, by design. This stops data leaving; it does
   not stop it being read.
 - **SSH git remotes fail** — only 80 and 443 are redirected. Use HTTPS remotes.

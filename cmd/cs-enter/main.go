@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -37,6 +38,51 @@ var nsPath = "/run/netns/netjail"
 // resolvConfPath is the namespace's resolver configuration, bind-mounted over
 // /etc/resolv.conf for the sandboxed process. Compile-time, like nsPath.
 var resolvConfPath = "/etc/netns/netjail/resolv.conf"
+
+// hostSockets are unix sockets that would let a sandboxed process reach the
+// Internet without going anywhere near the network namespace.
+//
+// A network namespace isolates the routing table. It does not isolate unix
+// sockets, and /run is the same filesystem inside and out — so asking a host
+// daemon to do the networking on your behalf sidesteps the whole design:
+//
+//	docker.sock   `docker run --net=host curl ...`   full escape
+//	user bus      `systemd-run --user ...`           spawns in the host netns
+//	resolved      glibc's nss-resolve                resolves through the host,
+//	                                                 bypassing the DNS sinkhole
+//
+// Each is made unusable by bind-mounting /dev/null over it inside this process's
+// private mount namespace: connect() then fails with ENOTSOCK. The host's own
+// sockets are untouched — the mount is private, and nothing outside this process
+// tree can observe it.
+//
+// The list is a compile-time constant with no way to override it at runtime. That
+// is consistent with the rest of this binary, and it means a caller cannot ask for
+// the protection to be dropped.
+//
+// Be clear about what this is: a deny-list, not a boundary. It closes the vectors
+// that exist on an ordinary developer workstation. A host daemon that is not listed
+// here, with a socket in a shared directory and the ability to make outbound
+// connections, remains an escape. Only a mount namespace that hides /run entirely
+// would be a boundary, and that is the filesystem isolation this tool exists to
+// avoid.
+//
+// %d is the caller's real uid, taken from the kernel rather than from anything the
+// caller supplied.
+var hostSockets = []string{
+	"/var/run/docker.sock",
+	"/run/docker.sock",
+	"/run/podman/podman.sock",
+	"/run/user/%d/podman/podman.sock",
+	"/run/user/%d/bus",
+	"/run/dbus/system_bus_socket",
+	"/run/systemd/resolve/io.systemd.Resolve",
+	"/run/systemd/resolve/io.systemd.Resolve.Monitor",
+	"/run/containerd/containerd.sock",
+	"/run/snapd.socket",
+	"/run/avahi-daemon/socket",
+	"/var/run/libvirt/libvirt-sock",
+}
 
 // exitSetupFailed reports that netjail-enter could not do its own job — it could not
 // join the namespace or could not shed its privileges — as distinct from the
@@ -61,6 +107,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "netjail-enter: warning: %v\n", err)
 		fmt.Fprintln(os.Stderr, "netjail-enter: warning: programs that speak DNS directly (Go, musl, dig) may not resolve")
 	}
+
+	// Cut off the host daemons that would do networking on the caller's behalf.
+	// Best-effort by design: a machine without docker has nothing to block, and
+	// failing to launch over an absent socket would be absurd.
+	blockHostSockets()
 
 	// Join the namespace. This is the only operation that needs the capability,
 	// and it happens before anything else.
@@ -125,6 +176,33 @@ func privateResolvConf() error {
 		return fmt.Errorf("bind-mounting %s: %w", resolvConfPath, err)
 	}
 	return nil
+}
+
+// blockHostSockets makes each entry in hostSockets unusable for this process and
+// its children. It must run after privateResolvConf has created the mount
+// namespace and made / private, and before privileges are dropped.
+//
+// Failures are silent on purpose. Every one of these paths is absent on some
+// perfectly normal machine, and a missing socket is already the desired state.
+func blockHostSockets() {
+	uid := os.Getuid()
+	for _, pattern := range hostSockets {
+		path := pattern
+		if strings.Contains(pattern, "%d") {
+			path = fmt.Sprintf(pattern, uid)
+		}
+
+		// Only ever cover an actual socket. Bind-mounting over something else
+		// would be a bug in this list, and doing it blindly could hide a file the
+		// caller legitimately needs.
+		st, err := os.Stat(path)
+		if err != nil || st.Mode()&os.ModeSocket == 0 {
+			continue
+		}
+		// /dev/null rather than an empty file: it always exists, needs no
+		// temporary directory, and connect() on it fails cleanly with ENOTSOCK.
+		_ = syscall.Mount("/dev/null", path, "", syscall.MS_BIND, "")
+	}
 }
 
 // Linux capability and prctl constants. Spelled out rather than imported from
