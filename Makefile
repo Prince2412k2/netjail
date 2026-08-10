@@ -16,7 +16,7 @@ NEW_PKGS := ./internal/netconf/... ./internal/nsfirewall/... ./internal/netns/..
             ./internal/nssetup/... ./internal/check/... ./internal/shellenv/... \
             ./internal/ui/... ./cmd/netjail/... ./cmd/netjail-enter/... ./cmd/netsetup/...
 
-.PHONY: build check test vet fmt install uninstall clean
+.PHONY: build check test vet fmt install install-check uninstall clean
 
 build:
 	$(GO) build -o bin/netjail        ./cmd/netjail
@@ -38,7 +38,17 @@ vet:
 test:
 	$(GO) test $(NEW_PKGS)
 
-install: build
+# install deliberately does NOT depend on build.
+#
+# Building under sudo would write root-owned files into the invoking user's Go
+# build cache and leave root-owned binaries in bin/, and it needs the Go
+# toolchain on root's PATH, which sudo's secure_path usually strips. Build as
+# yourself, install as root:
+#
+#     make build
+#     sudo make install
+#
+install: install-check
 	install -d $(LIBEXEC) $(BINDIR) $(ETCDIR) $(UNITDIR)
 	install -m 0755 bin/netsetup $(LIBEXEC)/netsetup
 	install -m 0755 bin/netjail       $(BINDIR)/cs
@@ -57,6 +67,21 @@ install: build
 	@echo "installed. next:"
 	@echo "  sudo systemctl enable --now netjail-net"
 	@echo "  netjail check"
+
+# Fail early and legibly if the binaries are missing, rather than part-way
+# through installing with a confusing `install: cannot stat` error.
+install-check:
+	@for b in cs netsetup netjail-enter; do \
+		if [ ! -x bin/$$b ]; then \
+			echo "error: bin/$$b is missing." >&2; \
+			echo "       Run 'make build' as your normal user first, then 'sudo make install'." >&2; \
+			exit 1; \
+		fi; \
+	done
+	@if [ -O bin/netjail-enter ] && [ "$$(id -u)" = "0" ] && [ "$$(stat -c %u bin/netjail-enter)" = "0" ]; then \
+		echo "warning: bin/ is root-owned; it was probably built with sudo." >&2; \
+		echo "         'make clean && make build' as your normal user is cleaner." >&2; \
+	fi
 
 uninstall:
 	-systemctl disable --now netjail-net
