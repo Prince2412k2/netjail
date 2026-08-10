@@ -2,7 +2,25 @@
 
 Run a process with **network isolation only** — outbound egress controlled by an
 allowlist, everything logged — while the process keeps the host filesystem, user, env,
-binaries, PID, terminal, and signals. Linux only. MVP-1.
+binaries, PID, terminal, and signals. Linux only.
+
+> **Two backends.** The original cgroup backend is documented below. A second,
+> stronger backend — a real network namespace with a filtering proxy, HTTPS path
+> rules and hot-reloadable policy — ships alongside it as `netjail`. See
+> **[docs/netjail-design.md](docs/netjail-design.md)**.
+>
+> The difference matters: the cgroup backend runs in the *host* network namespace,
+> so flushing one nftables table restores full Internet access, and its DNS-driven
+> IP allowlist cannot express per-path rules. The netns backend keeps three of its
+> five containment layers on the host precisely so that deleting the sandbox's own
+> firewall is not enough. It will replace this one once it has run long enough to
+> be trusted.
+>
+> ```bash
+> netjail run some-cli          # an AI coding agent, sandboxed
+> netjail shell           # a sandboxed shell
+> netjail logs            # watch what it reaches for
+> ```
 
 ```bash
 netjail run --allow api.anthropic.com --allow github.com -- some-cli
