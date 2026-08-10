@@ -299,6 +299,37 @@ Direct connection attempts, by hand:
 The privacy guarantee was checked against the whole accumulated log: no `?`, no
 `api_key`, no `token=`, no `sk-ant` anywhere in it.
 
+Escape attempts from inside the sandbox, and the same commands on the host, to show
+the block is scoped to the sandboxed process and does not disturb the machine:
+
+| Attempt | Inside `netjail run` | On the host |
+|---|---|---|
+| `docker version` | `Cannot connect to the Docker daemon` | `29.5.3` |
+| `systemd-run --user --wait true` | `Failed to connect to bus: Connection refused` | works |
+| `gdbus call --session …` | `Error connecting: Could not connect` | works |
+| `nsenter -t 1 -n true` | `Permission denied` | n/a |
+
+Name resolution keeps working with those sockets blocked — `getent hosts
+api.anthropic.com` returns `10.99.7.1`, the sinkhole — which was the risk worth
+checking, since a resolver that failed instead of falling back would have broken
+every glibc tool in the sandbox.
+
+Namespace inheritance, by inode:
+
+```
+host          net:[4026531840]
+netjail run bash   net:[4026532809]
+grandchild    net:[4026532809]   ← identical to its parent
+```
+
+Hot reload, without restarting anything:
+
+```
+example.com -> 000              # not whitelisted
+netjail policy allow example.com:443
+example.com -> 200              # same proxy PID throughout
+```
+
 ## Known limits
 
 - **Unix sockets are not isolated by a network namespace.** `/run` is the same
