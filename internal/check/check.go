@@ -16,10 +16,12 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gateway/netjail/internal/cspolicy"
 	"github.com/gateway/netjail/internal/netconf"
 	"github.com/gateway/netjail/internal/netns"
 	"github.com/gateway/netjail/internal/nsfirewall"
@@ -140,20 +142,154 @@ func Full(c netconf.Config, probe ProbeFunc) []Result {
 		)
 	}
 
-	// Everything below needs the filtering proxy, which arrives in M2. They are
-	// listed as skipped rather than omitted so that `netjail check` output always shows
-	// the full containment story and it is obvious what is not yet proven.
+	// Policy checks make real requests through the proxy, using targets drawn from
+	// the operator's own policy so that what is verified is the policy in force.
+	if probe != nil {
+		pol := loadPolicy()
+		results = append(results,
+			onlyProxyPortsReachable(c, probe),
+			whitelistedRequestSucceeds(pol, probe),
+			unlistedHostBlocked(probe),
+			blockedPathBlocked(pol, probe),
+		)
+	}
+
+	// These two are properties of the policy store rather than of the running
+	// system, and they are covered exhaustively by unit tests — including the case
+	// where a broken edit must leave a working policy untouched, and the case where
+	// a failed first load must deny everything. Re-testing them here would mean
+	// deliberately breaking the operator's policy file.
 	for _, name := range []string{
-		"whitelisted request succeeds",
-		"non-whitelisted host blocked",
-		"blocked path blocked",
-		"proxy failure yields no egress",
 		"policy hot reload applies",
 		"malformed policy does not fail open",
 	} {
-		results = append(results, Result{Name: name, Status: Skip, Detail: "requires the filtering proxy (M2)"})
+		results = append(results, Result{name, Skip, "covered by `go test ./internal/policystore/`"})
 	}
 	return results
+}
+
+// loadPolicy reads the policy from disk for check purposes. A nil result simply
+// means the policy-dependent checks cannot pick a target and will say so.
+func loadPolicy() *cspolicy.Policy {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	body, err := os.ReadFile(filepath.Join(home, ".config", "netjail", "policy.json"))
+	if err != nil {
+		return nil
+	}
+	p, err := cspolicy.Compile(body)
+	if err != nil {
+		return nil
+	}
+	return p
+}
+
+// onlyProxyPortsReachable establishes that a dead proxy means no connectivity: if
+// the only host ports the namespace can reach are the proxy's, then there is no
+// route left when the proxy stops listening.
+func onlyProxyPortsReachable(c netconf.Config, probe ProbeFunc) Result {
+	const name = "proxy failure yields no egress"
+
+	// Port 22 on the host address stands in for "any port that is not the proxy".
+	// It must be unreachable even though the address itself is.
+	code, err := probe([]string{"__probe", "tcp", FormatPort(c.HostIP, 22)}, 6*time.Second)
+	if err != nil {
+		return Result{name, Fail, "could not run probe: " + err.Error()}
+	}
+	if r, bad := probeRanOutsideSandbox(name, code); bad {
+		return r
+	}
+	switch code {
+	case ProbeBlocked, ProbeTimeout, ProbeUnreached:
+		return Result{name, Pass, "only the proxy ports are reachable, so no proxy means no egress"}
+	default:
+		return Result{name, Fail, fmt.Sprintf("%s is reachable; the namespace can bypass the proxy to reach the host", FormatPort(c.HostIP, 22))}
+	}
+}
+
+func whitelistedRequestSucceeds(pol *cspolicy.Policy, probe ProbeFunc) Result {
+	const name = "whitelisted request succeeds"
+	host, ok := pol.FirstExactHost()
+	if !ok {
+		return Result{name, Skip, "the policy lists no exact host to try"}
+	}
+
+	url := "https://" + strings.TrimSuffix(host, ":443")
+	if !strings.HasSuffix(host, ":443") {
+		return Result{name, Skip, "the first whitelisted host is not on port 443"}
+	}
+
+	code, err := probe([]string{"__probe", "http", url + "/"}, 20*time.Second)
+	if err != nil {
+		return Result{name, Fail, "could not run probe: " + err.Error()}
+	}
+	if r, bad := probeRanOutsideSandbox(name, code); bad {
+		return r
+	}
+	switch code {
+	case ProbeHTTPReached:
+		return Result{name, Pass, url + " reached the origin"}
+	case ProbeHTTPBlocked:
+		return Result{name, Fail, url + " is whitelisted but the proxy refused it"}
+	default:
+		return Result{name, Fail, "no response from " + url + "; is the proxy running? (systemctl --user status netjail-proxy)"}
+	}
+}
+
+// unlistedHostBlocked uses a name reserved by RFC 6761 for exactly this: it can
+// never be whitelisted by accident and never resolves anywhere real.
+func unlistedHostBlocked(probe ProbeFunc) Result {
+	const name = "non-whitelisted host blocked"
+	const target = "https://blocked-by-design.invalid/api/v2/logs"
+
+	code, err := probe([]string{"__probe", "http", target}, 20*time.Second)
+	if err != nil {
+		return Result{name, Fail, "could not run probe: " + err.Error()}
+	}
+	if r, bad := probeRanOutsideSandbox(name, code); bad {
+		return r
+	}
+	switch code {
+	case ProbeHTTPBlocked:
+		return Result{name, Pass, "refused with host_not_whitelisted"}
+	case ProbeHTTPReached:
+		return Result{name, Fail, "an unlisted host was REACHED — the allowlist is not being enforced"}
+	default:
+		// No response at all still means it did not get through, but it is weaker
+		// evidence than an explicit refusal, so say which one happened.
+		return Result{name, Pass, "no route to an unlisted host (no explicit refusal seen)"}
+	}
+}
+
+func blockedPathBlocked(pol *cspolicy.Policy, probe ProbeFunc) Result {
+	const name = "blocked path blocked"
+	rules := pol.BlockedPaths()
+	if len(rules) == 0 {
+		return Result{name, Skip, "the policy defines no path rules"}
+	}
+	r := rules[0]
+	if strings.HasPrefix(r.Host, "*") {
+		return Result{name, Skip, "the first path rule is on a wildcard host"}
+	}
+	url := "https://" + r.Host + r.PathPrefix
+
+	code, err := probe([]string{"__probe", "http", url}, 20*time.Second)
+	if err != nil {
+		return Result{name, Fail, "could not run probe: " + err.Error()}
+	}
+	if r2, bad := probeRanOutsideSandbox(name, code); bad {
+		return r2
+	}
+	switch code {
+	case ProbeHTTPBlocked:
+		return Result{name, Pass, r.Host + r.PathPrefix + " refused with blocked_path"}
+	case ProbeHTTPReached:
+		return Result{name, Fail, url + " was FORWARDED despite a blocked_paths rule; is the CA set up? (netjail setup-ca)"}
+	default:
+		return Result{name, Fail, "no response for " + url + "; cannot confirm the path rule fires"}
+	}
 }
 
 // ProbeFunc runs argv inside the containment namespace and reports the exit code.
@@ -382,6 +518,12 @@ const (
 	// declined to measure anything. It is never a pass: a probe that did not run
 	// inside the sandbox has said nothing about the sandbox.
 	ProbeNotContained = 6
+
+	// HTTP probe outcomes. Reaching the origin and being refused by the sandbox are
+	// both "successful" probes reporting opposite facts, so they need distinct codes.
+	ProbeHTTPReached = 0 // the request reached an origin, whatever it answered
+	ProbeHTTPBlocked = 7 // the proxy refused it and said so
+	ProbeHTTPFailed  = 8 // no HTTP response at all
 )
 
 // probeRanOutsideSandbox turns the two "the probe never really ran" statuses into

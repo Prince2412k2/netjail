@@ -50,6 +50,10 @@ func supportsColor(w io.Writer) bool {
 	return info.Mode()&os.ModeCharDevice != 0
 }
 
+// Color reports whether this UI is emitting ANSI, so callers that render their own
+// lines make the same choice.
+func (u *UI) Color() bool { return u.color }
+
 func (u *UI) paint(color, s string) string {
 	if !u.color {
 		return s

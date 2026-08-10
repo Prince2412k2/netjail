@@ -34,7 +34,7 @@ const probeTimeoutDur = 4 * time.Second
 // connection attempt and encodes the outcome in its exit status.
 func cmdProbe(args []string) int {
 	if len(args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: cs __probe <tcp|udp> <host:port>")
+		fmt.Fprintln(os.Stderr, "usage: cs __probe <tcp|udp|http> <target>")
 		return probeUsage
 	}
 
@@ -59,6 +59,8 @@ func cmdProbe(args []string) int {
 		return probeTCP(args[1])
 	case "udp":
 		return probeUDP(args[1])
+	case "http":
+		return probeHTTP(args[1])
 	default:
 		fmt.Fprintf(os.Stderr, "cs __probe: unknown protocol %q\n", args[0])
 		return probeUsage

@@ -1,0 +1,285 @@
+# netjail (`netjail`)
+
+Run any command with **only its network isolated**. Same filesystem, same user,
+same `$HOME`, same binaries, same `~/.agent-config`. Every child process is contained
+automatically.
+
+```bash
+netjail run some-cli                # an AI coding agent, sandboxed
+netjail shell                 # a sandboxed shell; your bashrc runs normally
+netjail run npm install       # anything
+netjail logs                  # watch what it reaches for, live
+```
+
+Plain `some-cli` is untouched. Nothing named `some-cli` is placed on `$PATH`.
+
+## Install
+
+```bash
+make build                                    # as your normal user
+sudo make install                             # binaries, capability, system unit
+sudo systemctl enable --now netjail-net # namespace + firewall
+netjail install                                    # policy, CA, proxy service
+netjail check                                      # verify
+```
+
+Build and install are separate on purpose: `sudo make install` does not compile,
+because building as root writes root-owned files into your Go cache and needs the
+toolchain on root's `PATH`, which `sudo`'s `secure_path` usually strips.
+
+## How it holds
+
+```
+  some-cli + every child
+        │
+        ▼
+  netns netjail          10.99.7.2/30
+   nft: output DROP, only the proxy reachable
+   nft: 80→8080  443→8443  53/udp→5353
+        │ veth
+        ▼
+  netjail0 10.99.7.1/30     ← host-local endpoint, NOT a router
+   forwarding=0 · forward DROP · no masquerade
+        │
+        ▼
+  csd  (your user, no privileges)
+   :8080 http   :8443 https+MITM   :5353 dns
+        │
+        ▼
+  Internet
+```
+
+The namespace's default route points at the host's own veth address. That address
+forwards nothing, so the only destination reachable from inside is a socket `csd`
+is listening on.
+
+**Five independent layers.** The first two are inside the namespace; the last three
+are on the host, which is what makes deleting the namespace firewall insufficient:
+
+| | Layer |
+|---|---|
+| L1 | namespace nft `output` chain, `policy drop` |
+| L2 | namespace nft redirect of 80/443/53 to the proxy |
+| L3 | `net.ipv4.conf.netjail0.forwarding = 0` |
+| L4 | host `netjail_host_guard` forward drops |
+| L5 | no masquerade rule matches `10.99.7.0/30` |
+
+`netjail run` refuses to launch unless containment verifies, and there is no override
+flag. The preflight does not read rules — it makes a real connection attempt from
+inside the namespace and requires it to fail.
+
+## Policy
+
+`~/.config/netjail/policy.json`
+
+```json
+{
+  "whitelist": [
+    "api.anthropic.com:443",
+    "downloads.example.com:443",
+    "*.githubusercontent.com:443"
+  ],
+  "blocked_paths": [
+    { "host": "api.anthropic.com", "path_prefix": "/api/event_logging" }
+  ],
+  "no_intercept": ["pinned-host.example:443"]
+}
+```
+
+Semantics, precisely:
+
+- **The port is mandatory.** `example.com` is a validation error, not "any port".
+- **Hosts match exactly**, case-insensitively, trailing root dot stripped.
+  `github.com:443` does not match `api.github.com:443` or
+  `github.com.attacker.tld:443`.
+- **Wildcards need explicit `*.`** — `*.example.com` matches `a.example.com` and
+  `a.b.example.com`, but **not** the apex `example.com`, which must be listed
+  separately. `notexample.com` and `evil-example.com` never match.
+- **`path_prefix` is a literal string prefix**, so a rule on `/api/event_logging`
+  also blocks `/api/event_loggingX`. Deliberate: over-blocking breaks a request
+  visibly and gets the rule fixed, under-blocking exfiltrates silently. Paths are
+  query-stripped, percent-decoded and cleaned first, so
+  `/api/event_logging/%2e%2e/event_logging/x` cannot slip past.
+- **`no_intercept`** hosts are tunnelled without TLS interception, for
+  certificate-pinned services. They must also appear in `whitelist`, and a policy
+  that puts a path rule on one is rejected rather than silently ineffective.
+- **Unknown top-level keys are errors.** A typo like `"whitelst"` must not become a
+  silently empty allowlist.
+
+Decision order:
+
+```
+no policy loaded          → block (policy_unavailable)
+host:port not whitelisted → block (host_not_whitelisted)
+host in no_intercept      → allow, tunnel, no path inspection
+path matches a rule       → block (blocked_path)
+otherwise                 → allow
+```
+
+### Hot reload
+
+Save the file; the next request uses it. Nothing restarts — not the agent, not the
+namespace, not the proxy.
+
+- The new policy is fully compiled and validated **before** it replaces the old one.
+- A broken edit keeps the previous policy and logs `POLICY RELOAD FAILED`.
+- A broken policy with no previous good one denies everything.
+- Firewall rules are never touched by a reload, so enforcement is never relaxed
+  mid-swap.
+- A request takes one snapshot and holds it, so its host check and path check can
+  never disagree.
+
+`netjail policy allow api.example.com:443` appends an entry, validating the result
+before writing it. `SIGHUP` forces a reload.
+
+## Logs
+
+```bash
+netjail logs              # minimal
+netjail logs --verbose
+netjail logs --json
+```
+
+Minimal mode:
+
+```
+🛡️  downloads.example.com/example-releases/2.1.226/linux-x64/some-cli ●
+🛡️  api.anthropic.com/v1/messages ●
+🛡️  api.anthropic.com/api/event_logging/v2/batch ●
+    http-intake.logs.us5.datadoghq.com/api/v2/logs ●
+```
+
+Shield = TLS. Green dot = passed, red dot = blocked. No `[PASS]`/`[BLOCK]` text.
+
+Verbose:
+
+```
+09:51:22 PASS  POST   api.anthropic.com/v1/messages
+09:51:23 BLOCK POST   api.anthropic.com/api/event_logging/v2/batch  blocked_path
+09:51:24 BLOCK POST   http-intake.logs.us5.datadoghq.com/api/v2/logs  host_not_whitelisted
+```
+
+### What is never recorded
+
+Query parameters are removed **before** the logging layer can see them — the
+guarantee is structural, not a matter of care. `internal/events` imports nothing
+from `net/http`, so no type in it can hold a header, a body or a raw URL, and there
+is no code path by which a query string could be persisted.
+
+Never stored: query parameters, fragments, request or response bodies, any header,
+`Authorization`, cookies, API keys, proxy credentials.
+
+Events live in `$XDG_RUNTIME_DIR/netjail/` — per-user, mode 0600, on tmpfs,
+cleared at logout. Never `/tmp`; if `XDG_RUNTIME_DIR` is unset the proxy refuses to
+start rather than fall back somewhere world-writable.
+
+`netjail logs` reads a unix socket rather than tailing the file, so it gets a backlog and
+then every new event with no polling, and rotation cannot make it silently miss
+anything.
+
+## Protocol behaviour
+
+| Protocol | Behaviour |
+|---|---|
+| HTTP (80) | host + path filtered |
+| HTTPS (443) | host filtered from `CONNECT`/SNI **before any upstream contact**; TLS intercepted; path filtered before forwarding |
+| WebSocket | handshake URL is host + path filtered; frames relayed uninspected after `101` |
+| HTTP/2 | client side is HTTP/1.1 by ALPN; upstream may be h2 |
+| QUIC / HTTP3 | UDP dropped → clients fall back to TCP and are filtered. **No bypass.** |
+| DNS | sinkholed: every A query answers with the proxy address. No query leaves the host, so DNS is not an exfiltration channel. AAAA is NODATA; all other types NOTIMP. |
+| Raw TCP, other ports | dropped (includes SSH, SMTP, Postgres, Redis) |
+| Raw TCP to an IP on 443 | redirected to the proxy; no SNI → `unsupported_protocol`, closed |
+| UDP, any port but 53 | dropped |
+| Apps ignoring `HTTP_PROXY` | the namespace redirect catches 80/443 anyway — filtered identically |
+| IPv6 | no address, no route, dead |
+| `127.0.0.1` | the sandbox has its **own** loopback; host services are unreachable |
+
+Proxy environment variables are an optimisation, not a control. Nothing in
+containment depends on one surviving your dotfiles.
+
+## CA trust
+
+`netjail install` generates a CA in `~/.config/netjail/ca/`. **The host trust
+store is never modified.** Trust is injected only into processes started by `netjail`,
+via `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`,
+`NODE_EXTRA_CA_CERTS`, `DENO_CERT`, `CARGO_HTTP_CAINFO`, `AWS_CA_BUNDLE`.
+
+The bundle is the system roots **plus** ours, so a sandboxed tool does not lose
+trust in the public Internet. Upstream connections are verified in full against the
+system roots — interception does not weaken the connection the data travels over.
+
+Java (`cacerts`) and Firefox/Chrome (NSS) do not read these variables. A
+certificate-pinned client will **fail** rather than bypass; add it to
+`no_intercept` to tunnel it by SNI without path filtering.
+
+## Privilege model
+
+```
+you → netjail run          unprivileged
+      netjail-enter        cap_sys_admin+ep, ~140 lines: setns, drop all caps, exec
+      your command    your uid, your cwd, your $HOME
+       └── children inherit the namespace automatically
+```
+
+`netjail-enter` is the entire privileged surface. It carries a file capability rather
+than the setuid bit, takes no configuration, hardcodes the namespace path, and
+touches nothing from argv until after every capability is gone. Changing the
+namespace name requires rebuilding it — deliberate, because runtime configuration
+would mean parsing a file while holding `CAP_SYS_ADMIN`.
+
+`csd` runs as you with no capabilities; every port it binds is above 1024, which is
+why the namespace redirects 53/80/443 to them.
+
+Escaping needs `CAP_SYS_ADMIN` in the initial user namespace, which an unprivileged
+process does not have. `unshare -n` gives a *more* restricted namespace; `nsenter
+-t 1 -n` gives `EPERM`.
+
+## `netjail check`
+
+Fourteen assertions. The static ones prove rules exist; the live ones prove packets
+actually die and requests are actually refused.
+
+```bash
+netjail check          # everything runnable unprivileged
+sudo netjail check     # adds the three nftables ruleset inspections
+```
+
+The one that matters most, run by hand:
+
+```bash
+netjail run python3 -c 'import socket; socket.create_connection(("1.1.1.1",443),3)'
+sudo ip netns exec netjail nft flush ruleset   # delete the namespace firewall
+netjail run python3 -c 'import socket; socket.create_connection(("1.1.1.1",443),3)'
+sudo systemctl restart netjail-net
+```
+
+Both must fail. The second proves the host layers carry the invariant alone.
+
+## Known limits
+
+- **Unix sockets are not isolated.** `/run` is shared, so a process that can reach
+  `/var/run/docker.sock` or the `systemd --user` bus can escape entirely. This is
+  the real gap: `netjail` is a strong control against telemetry, dependency
+  exfiltration and prompt-injected callbacks; it is **not** an airtight boundary
+  against code that specifically targets it. Mitigation is an AppArmor profile,
+  not yet written.
+- **The filesystem is not isolated**, by design. This stops data leaving; it does
+  not stop it being read.
+- **SSH git remotes fail** — only 80 and 443 are redirected. Use HTTPS remotes.
+- **Host `localhost` services are unreachable** from the sandbox.
+- **Pinned clients break** rather than bypass.
+- **Allowed hosts are still allowed.** Data can be smuggled inside a permitted
+  request to a permitted host; this filters destinations, not intent.
+
+## Teardown
+
+```bash
+systemctl --user stop netjail-proxy   # sandbox loses all connectivity
+sudo systemctl stop netjail-net       # removes namespace, veth, rules
+sudo make uninstall
+```
+
+Setup is idempotent and self-healing: it tears down whatever it finds first,
+installs rules before bringing links up, and tears itself down if its own
+verification fails — so a crash never leaves a namespace that can route but cannot
+filter.

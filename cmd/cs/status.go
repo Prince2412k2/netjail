@@ -4,11 +4,16 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/gateway/netjail/internal/check"
+	"github.com/gateway/netjail/internal/csca"
+	"github.com/gateway/netjail/internal/cspolicy"
+	"github.com/gateway/netjail/internal/events"
 	"github.com/gateway/netjail/internal/netconf"
 	"github.com/gateway/netjail/internal/netns"
+	"github.com/gateway/netjail/internal/shellenv"
 	"github.com/gateway/netjail/internal/ui"
 )
 
@@ -51,13 +56,35 @@ func cmdStatus(args []string) int {
 	report("direct egress", "unavailable", "POSSIBLE", "", containErr == nil)
 
 	proxyUp := dialable(cfg.HostAddr(cfg.HTTPSPort))
-	report("proxy", "ready", "down", cfg.HostAddr(cfg.HTTPSPort)+" (arrives in M2)", proxyUp)
+	report("proxy", "ready", "down", cfg.HostAddr(cfg.HTTPSPort), proxyUp)
 
-	// Policy and CA land in M2/M3. They are listed now so the shape of the output
-	// does not change later, and so it is visible that they are not yet in play.
-	out.StatusLine("policy", "pending", "not implemented until M2", true)
-	caOK := caCertPath() != ""
-	report("CA", "configured", "absent", "not implemented until M3", caOK)
+	// The policy is read from disk rather than asked of the daemon: cs status must
+	// work whether or not the proxy is running, and a policy that will not compile
+	// is exactly what you want to be told about when the proxy is down.
+	if dir, err := configDir(); err != nil {
+		report("policy", "", "unknown", err.Error(), false)
+	} else if body, err := os.ReadFile(filepath.Join(dir, "policy.json")); err != nil {
+		report("policy", "", "MISSING", "no policy file means deny-all: "+err.Error(), false)
+	} else if pol, err := cspolicy.Compile(body); err != nil {
+		report("policy", "", "INVALID", err.Error(), false)
+	} else {
+		hosts, paths, version := pol.Summary()
+		out.StatusLine("policy", "loaded", fmt.Sprintf("%d hosts, %d path rules", hosts, paths), true)
+		out.StatusLine("policy version", version, filepath.Join(dir, "policy.json"), true)
+	}
+
+	if dir, err := configDir(); err == nil {
+		caDir := filepath.Join(dir, "ca")
+		if ca, err := csca.Load(caDir); err != nil {
+			report("CA", "", "absent", "https paths cannot be filtered; run: cs setup-ca", false)
+		} else {
+			out.StatusLine("CA", "configured", "expires "+ca.NotAfter().Format(time.DateOnly), true)
+		}
+	}
+
+	if dir, err := shellenv.RuntimeDir(); err == nil {
+		out.StatusLine("events", "", events.SocketPath(dir), true)
+	}
 
 	if netns.InNamespace(cfg.NSPath()) {
 		fmt.Println()

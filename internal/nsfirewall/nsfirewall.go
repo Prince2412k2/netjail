@@ -43,6 +43,12 @@ const cmdTimeout = 10 * time.Second
 // rule, still carries its original destination when it reaches the filter chain,
 // and is dropped by the policy. That is why the filter chain can safely accept
 // "anything addressed to the proxy" without accepting anything else.
+//
+// Traffic already aimed at the host address is redirected too, rather than exempted.
+// The DNS stub is a sinkhole that resolves every name to that address, so a client
+// doing its own lookup dials the host on port 443 and still has to be steered to
+// the interception port. The proxy's own ports are not in the redirect list, so
+// there is no risk of translating a connection that already arrived correctly.
 func RenderNS(c netconf.Config) string {
 	var b strings.Builder
 
@@ -51,7 +57,6 @@ func RenderNS(c netconf.Config) string {
 	fmt.Fprintf(&b, "table ip %s {\n", NSTableNAT)
 	b.WriteString("  chain output {\n")
 	b.WriteString("    type nat hook output priority -100; policy accept;\n")
-	fmt.Fprintf(&b, "    ip daddr %s return\n", c.HostIP)
 	b.WriteString("    oifname \"lo\" return\n")
 	fmt.Fprintf(&b, "    udp dport 53 dnat to %s\n", c.HostAddr(c.DNSPort))
 	fmt.Fprintf(&b, "    tcp dport 80 dnat to %s\n", c.HostAddr(c.HTTPPort))

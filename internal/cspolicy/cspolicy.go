@@ -391,6 +391,30 @@ func (p *Policy) Summary() (hosts, paths int, version string) {
 	return len(p.exact) + len(p.wildcard), len(p.blocked), p.Version
 }
 
+// BlockedPaths returns the compiled path rules, so `cs check` can verify a rule
+// the operator actually wrote rather than one invented for the test.
+func (p *Policy) BlockedPaths() []PathRule {
+	if p == nil {
+		return nil
+	}
+	return append([]PathRule{}, p.blocked...)
+}
+
+// FirstExactHost returns any exact whitelisted host:port, for `cs check` to use as
+// a request that ought to succeed. Wildcards are skipped: there is no way to invent
+// a concrete name for one that is certain to resolve.
+func (p *Policy) FirstExactHost() (string, bool) {
+	if p == nil {
+		return "", false
+	}
+	for _, h := range p.Hosts() {
+		if !strings.HasPrefix(h, "*") {
+			return h, true
+		}
+	}
+	return "", false
+}
+
 // Hosts lists the allowed entries, sorted, for cs status and diagnostics.
 func (p *Policy) Hosts() []string {
 	if p == nil {

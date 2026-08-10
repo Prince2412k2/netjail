@@ -15,13 +15,15 @@ UNITDIR := /etc/systemd/system
 NEW_PKGS := ./internal/netconf/... ./internal/nsfirewall/... ./internal/netns/... \
             ./internal/nssetup/... ./internal/check/... ./internal/shellenv/... \
             ./internal/ui/... ./internal/cspolicy/... ./internal/policystore/... \
-            ./internal/events/... \
+            ./internal/events/... ./internal/csca/... ./internal/csproxy/... \
+            ./internal/csdns/... ./cmd/netjaild/... \
             ./cmd/netjail/... ./cmd/netjail-enter/... ./cmd/netsetup/...
 
 .PHONY: build check test vet fmt install install-check uninstall clean
 
 build:
 	$(GO) build -o bin/netjail        ./cmd/netjail
+	$(GO) build -o bin/netjaild       ./cmd/netjaild
 	$(GO) build -o bin/netsetup  ./cmd/netsetup
 	# netjail-enter is static so that carrying a file capability never involves the
 	# dynamic loader, and it depends on nothing outside the standard library.
@@ -32,7 +34,7 @@ check: fmt vet test
 # Scoped to the netns backend on purpose: a repo-wide gofmt would reformat the
 # cgroup-backend files and tangle unrelated changes into this work.
 fmt:
-	gofmt -l -w $(shell git ls-files 'internal/netconf/*.go' 'internal/nsfirewall/*.go' 'internal/netns/*.go' 'internal/nssetup/*.go' 'internal/check/*.go' 'internal/shellenv/*.go' 'internal/ui/*.go' 'internal/cspolicy/*.go' 'internal/policystore/*.go' 'internal/events/*.go' 'cmd/netjail/*.go' 'cmd/netjail-enter/*.go' 'cmd/netsetup/*.go')
+	gofmt -l -w $(shell git ls-files 'internal/netconf/*.go' 'internal/nsfirewall/*.go' 'internal/netns/*.go' 'internal/nssetup/*.go' 'internal/check/*.go' 'internal/shellenv/*.go' 'internal/ui/*.go' 'internal/cspolicy/*.go' 'internal/policystore/*.go' 'internal/events/*.go' 'internal/csca/*.go' 'internal/csproxy/*.go' 'internal/csdns/*.go' 'cmd/netjaild/*.go' 'cmd/netjail/*.go' 'cmd/netjail-enter/*.go' 'cmd/netsetup/*.go')
 
 vet:
 	$(GO) vet $(NEW_PKGS)
@@ -54,6 +56,7 @@ install: install-check
 	install -d $(LIBEXEC) $(BINDIR) $(ETCDIR) $(UNITDIR)
 	install -m 0755 bin/netsetup $(LIBEXEC)/netsetup
 	install -m 0755 bin/netjail       $(BINDIR)/cs
+	install -m 0755 bin/netjaild      $(BINDIR)/csd
 	ln -sf cs $(BINDIR)/netjail
 	# netjail-enter is the one privileged binary. cap_sys_admin+ep lets it call setns
 	# without ever being root and without the setuid bit; it drops the capability
@@ -68,12 +71,13 @@ install: install-check
 	@echo
 	@echo "installed. next:"
 	@echo "  sudo systemctl enable --now netjail-net"
+	@echo "  netjail install     # writes a default policy, generates the CA, starts the proxy"
 	@echo "  netjail check"
 
 # Fail early and legibly if the binaries are missing, rather than part-way
 # through installing with a confusing `install: cannot stat` error.
 install-check:
-	@for b in cs netsetup netjail-enter; do \
+	@for b in cs csd netsetup netjail-enter; do \
 		if [ ! -x bin/$$b ]; then \
 			echo "error: bin/$$b is missing." >&2; \
 			echo "       Run 'make build' as your normal user first, then 'sudo make install'." >&2; \

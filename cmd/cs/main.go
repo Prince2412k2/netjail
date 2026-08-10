@@ -29,10 +29,18 @@ func main() {
 		// Sugar for the common case. Extra arguments are passed through, so
 		// `netjail run some-cli --resume` behaves as expected.
 		os.Exit(cmdRun(append([]string{"some-cli"}, args...)))
+	case "logs":
+		os.Exit(cmdLogs(args))
 	case "check":
 		os.Exit(cmdCheck(args))
 	case "status":
 		os.Exit(cmdStatus(args))
+	case "setup-ca":
+		os.Exit(cmdSetupCA(args))
+	case "install":
+		os.Exit(cmdInstall(args))
+	case "policy":
+		os.Exit(cmdPolicy(args))
 	case "__probe":
 		// Internal: run by netjail check from inside the namespace via netjail-enter. Not
 		// listed in usage because it is not a user-facing command.
@@ -54,8 +62,12 @@ usage:
   netjail run some-cli [args...]      run an AI coding agent inside the sandbox
   netjail run <command> [args]  run any command inside the sandbox
   netjail shell                 start a sandboxed interactive shell
+  netjail logs [--verbose|--json]
+                           watch requests live
   netjail check [--full]        verify containment
   netjail status                show sandbox state
+  netjail setup-ca [--rotate]   create the local CA used to filter HTTPS paths
+  netjail install               write a default policy and start the proxy service
 
 The sandboxed process keeps your filesystem, working directory, HOME, user,
 binaries and environment. Only its networking is restricted: every child
