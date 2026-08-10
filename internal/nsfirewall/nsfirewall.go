@@ -57,8 +57,19 @@ func RenderNS(c netconf.Config) string {
 	fmt.Fprintf(&b, "table ip %s {\n", NSTableNAT)
 	b.WriteString("  chain output {\n")
 	b.WriteString("    type nat hook output priority -100; policy accept;\n")
-	b.WriteString("    oifname \"lo\" return\n")
+	// DNS is redirected before the loopback exemption, and therefore *including*
+	// loopback destinations.
+	//
+	// This matters because cs-enter joins the network namespace with setns alone —
+	// it creates no mount namespace, so a sandboxed process reads the host's
+	// /etc/resolv.conf. On a systemd-resolved machine that names 127.0.0.53, which
+	// inside the namespace is the namespace's own empty loopback: any resolver that
+	// actually speaks DNS (Go's, musl's, dig) would get nothing at all. Catching
+	// loopback here sends those queries to the stub instead, and netfilter re-routes
+	// the packet out the veth after the translation.
 	fmt.Fprintf(&b, "    udp dport 53 dnat to %s\n", c.HostAddr(c.DNSPort))
+	fmt.Fprintf(&b, "    tcp dport 53 dnat to %s\n", c.HostAddr(c.DNSPort))
+	b.WriteString("    oifname \"lo\" return\n")
 	fmt.Fprintf(&b, "    tcp dport 80 dnat to %s\n", c.HostAddr(c.HTTPPort))
 	fmt.Fprintf(&b, "    tcp dport 443 dnat to %s\n", c.HostAddr(c.HTTPSPort))
 	b.WriteString("  }\n")
@@ -71,6 +82,7 @@ func RenderNS(c netconf.Config) string {
 	b.WriteString("    ct state established,related accept\n")
 	fmt.Fprintf(&b, "    ip daddr %s tcp dport { %d, %d } accept\n", c.HostIP, c.HTTPPort, c.HTTPSPort)
 	fmt.Fprintf(&b, "    ip daddr %s udp dport %d accept\n", c.HostIP, c.DNSPort)
+	fmt.Fprintf(&b, "    ip daddr %s tcp dport %d accept\n", c.HostIP, c.DNSPort)
 	// ICMP to the gateway only, so `ping 10.99.7.1` can diagnose the link while
 	// `ping 8.8.8.8` still fails.
 	fmt.Fprintf(&b, "    meta l4proto icmp ip daddr %s accept\n", c.HostIP)

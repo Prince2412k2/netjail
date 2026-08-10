@@ -26,8 +26,11 @@ func main() {
 	case "shell":
 		os.Exit(cmdShell(args))
 	case "some-cli":
-		// Sugar for the common case. Extra arguments are passed through, so
-		// `netjail run some-cli --resume` behaves as expected.
+		// Sugar for the common case. Everything after `some-cli` goes to an AI coding agent
+		// untouched — `netjail run some-cli --resume`, `netjail run some-cli -c`, `netjail run some-cli --model opus`
+		// all behave exactly as the bare command would. cs's own flags are not
+		// accepted here for that reason; use `netjail run --no-tint some-cli ...` if you
+		// need them.
 		os.Exit(cmdRun(append([]string{"some-cli"}, args...)))
 	case "logs":
 		os.Exit(cmdLogs(args))
@@ -59,7 +62,8 @@ func usage(w *os.File) {
 	fmt.Fprint(w, `cs — run a command with only its network isolated
 
 usage:
-  netjail run some-cli [args...]      run an AI coding agent inside the sandbox
+  netjail run some-cli [args...]      run an AI coding agent inside the sandbox; all arguments are
+                           passed straight through (--resume, -c, --model, ...)
   netjail run <command> [args]  run any command inside the sandbox
   netjail shell                 start a sandboxed interactive shell
   netjail logs [--verbose|--json]
@@ -73,9 +77,12 @@ The sandboxed process keeps your filesystem, working directory, HOME, user,
 binaries and environment. Only its networking is restricted: every child
 process it spawns is contained too, automatically.
 
-flags for run/shell:
+flags for run/shell (before the command):
   --no-tint     do not tint the terminal background
   --no-title    do not set the terminal window title
+
+  netjail run some-cli passes everything through to an AI coding agent, so use
+  "netjail run --no-tint some-cli ..." if you need these with it.
 `)
 }
 
