@@ -95,9 +95,49 @@ func TestDisplayIsMinimal(t *testing.T) {
 	if !strings.Contains(got, "api.anthropic.com/v1/messages") {
 		t.Errorf("display should show host and path, got %q", got)
 	}
-	if !strings.Contains(got, "●") {
+	if !strings.Contains(got, allowedDot) {
 		t.Errorf("display should end with a dot, got %q", got)
 	}
+}
+
+// The outcome has to survive losing colour: copied into a message, piped to a file,
+// or read by someone who cannot distinguish red from green. Colour alone was the
+// original design and it failed in practice the first time output was pasted.
+func TestOutcomeIsDistinguishableWithoutColour(t *testing.T) {
+	pass := New(true, "h", "/p", "GET", allowed(), "").Display(false, 0)
+	block := New(true, "h", "/p", "GET", blocked(cspolicy.ReasonBlockedPath), "").Display(false, 0)
+
+	if pass == block {
+		t.Fatalf("allow and block render identically without colour: %q", pass)
+	}
+	if !strings.Contains(pass, allowedDot) {
+		t.Errorf("allowed line should carry the filled dot, got %q", pass)
+	}
+	if !strings.Contains(block, blockedDot) || strings.Contains(block, allowedDot) {
+		t.Errorf("blocked line should carry only the hollow dot, got %q", block)
+	}
+
+	// And with colour on, the shapes must still differ rather than relying on the
+	// escapes alone.
+	if stripANSI(New(true, "h", "/p", "GET", allowed(), "").Display(true, 0)) ==
+		stripANSI(New(true, "h", "/p", "GET", blocked(cspolicy.ReasonBlockedPath), "").Display(true, 0)) {
+		t.Error("stripping colour from coloured output must still leave the two distinguishable")
+	}
+}
+
+// stripANSI removes escape sequences, which is what a copy-paste effectively does.
+func stripANSI(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0x1b {
+			for i < len(s) && s[i] != 'm' {
+				i++
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func TestDisplayShieldMarksTLSOnly(t *testing.T) {

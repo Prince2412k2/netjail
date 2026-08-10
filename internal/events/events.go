@@ -22,6 +22,13 @@ import (
 	"github.com/gateway/netjail/internal/cspolicy"
 )
 
+// Outcome glyphs. Filled means the request went through; hollow means it was
+// refused. Distinguishable without colour, on purpose — see Display.
+const (
+	allowedDot = "●"
+	blockedDot = "○"
+)
+
 // Decision is the coarse outcome, kept separate from Reason so that a display can
 // colour a line without interpreting every reason string.
 type Decision string
@@ -93,11 +100,17 @@ func (e Event) MarshalLine() []byte {
 }
 
 // Display is the minimal one-line rendering: an optional shield for TLS, the host
-// and path, and a coloured dot for the outcome.
+// and path, and a dot for the outcome.
 //
 // The shield and the dot are the whole vocabulary. There is no [PASS] or [BLOCK]
-// text in this mode, because the point is that a wall of these lines stays
-// readable and a red dot stands out.
+// text in this mode, because the point is that a wall of these lines stays readable
+// and a refusal stands out.
+//
+// The dot differs in *shape* as well as colour — filled for allowed, hollow for
+// blocked. Colour alone was the original design and it failed the first time someone
+// copied the output into a message: the escapes are stripped, every line becomes
+// identical, and the log stops meaning anything. The same applies to a pipe, a file,
+// and to anyone who cannot distinguish red from green.
 func (e Event) Display(color bool, maxWidth int) string {
 	const (
 		green = "\033[32m"
@@ -122,16 +135,15 @@ func (e Event) Display(color bool, maxWidth int) string {
 	b.WriteString(target)
 	b.WriteString(" ")
 
-	dot := "●"
+	dot, c := allowedDot, green
+	if e.Decision != Allow {
+		dot, c = blockedDot, red
+	}
 	if !color {
 		b.WriteString(dot)
 		return b.String()
 	}
-	if e.Decision == Allow {
-		b.WriteString(green + dot + reset)
-	} else {
-		b.WriteString(red + dot + reset)
-	}
+	b.WriteString(c + dot + reset)
 	return b.String()
 }
 

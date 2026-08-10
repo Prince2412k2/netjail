@@ -151,11 +151,17 @@ Minimal mode:
 ```
 🛡️  downloads.example.com/example-releases/2.1.226/linux-x64/some-cli ●
 🛡️  api.anthropic.com/v1/messages ●
-🛡️  api.anthropic.com/api/event_logging/v2/batch ●
-    http-intake.logs.us5.datadoghq.com/api/v2/logs ●
+🛡️  api.anthropic.com/api/event_logging/v2/batch ○
+    http-intake.logs.us5.datadoghq.com/api/v2/logs ○
 ```
 
-Shield = TLS. Green dot = passed, red dot = blocked. No `[PASS]`/`[BLOCK]` text.
+Shield = TLS, absent = plain HTTP. **Filled green `●` passed, hollow red `○`
+blocked.** No `[PASS]`/`[BLOCK]` text.
+
+The dot differs in shape as well as colour deliberately. Colour alone was the first
+design and it failed the moment output was copied into a message: the escapes are
+stripped, every line looks the same, and the log stops meaning anything. The same
+applies to piping to a file and to anyone who cannot distinguish red from green.
 
 Verbose:
 
