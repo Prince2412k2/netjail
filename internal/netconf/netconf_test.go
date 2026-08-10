@@ -137,7 +137,7 @@ func TestDerivedPaths(t *testing.T) {
 	if got, want := c.Subnet().String(), "10.99.7.0/30"; got != want {
 		t.Errorf("Subnet = %q, want %q", got, want)
 	}
-	if got, want := c.HostAddr(8443), "10.99.7.1:8443"; got != want {
+	if got, want := c.HostAddr(c.HTTPSPort), "10.99.7.1:47443"; got != want {
 		t.Errorf("HostAddr = %q, want %q", got, want)
 	}
 }

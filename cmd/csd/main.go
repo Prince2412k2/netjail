@@ -24,8 +24,8 @@ import (
 	"syscall"
 
 	"github.com/gateway/netjail/internal/csca"
-	"github.com/gateway/netjail/internal/cspolicy"
 	"github.com/gateway/netjail/internal/csdns"
+	"github.com/gateway/netjail/internal/cspolicy"
 	"github.com/gateway/netjail/internal/csproxy"
 	"github.com/gateway/netjail/internal/events"
 	"github.com/gateway/netjail/internal/netconf"
@@ -177,10 +177,28 @@ func run(configDir string) error {
 	}
 }
 
-// bindError explains the one failure that will actually happen in practice: the
-// namespace is not up, so the address the proxy binds does not exist yet.
+// bindError distinguishes the two ways binding fails, because they call for
+// opposite responses and conflating them wastes an operator's time.
 func bindError(cfg netconf.Config, err error) error {
-	return fmt.Errorf("cannot bind %s: %w\n"+
-		"    the sandbox veth must exist first; try: sudo systemctl start netjail-net",
-		cfg.HostIP, err)
+	switch {
+	case errors.Is(err, syscall.EADDRNOTAVAIL):
+		// The address does not exist, so the veth has not been created.
+		return fmt.Errorf("cannot bind %s: %w\n"+
+			"    the sandbox veth does not exist; run: sudo systemctl start netjail-net",
+			cfg.HostIP, err)
+
+	case errors.Is(err, syscall.EADDRINUSE):
+		// Something else holds the port. Most often a wildcard listener on
+		// 0.0.0.0, which covers our specific address too.
+		return fmt.Errorf("cannot bind %s: %w\n"+
+			"    another process already holds this port, most likely a wildcard\n"+
+			"    listener on 0.0.0.0. Find it with:  ss -ltnp | grep %d\n"+
+			"    then either stop it, or move the proxy by setting http_port,\n"+
+			"    https_port or dns_port in %s and re-running\n"+
+			"    sudo systemctl restart netjail-net",
+			cfg.HostIP, err, cfg.HTTPPort, netconf.DefaultPath)
+
+	default:
+		return fmt.Errorf("cannot bind %s: %w", cfg.HostIP, err)
+	}
 }

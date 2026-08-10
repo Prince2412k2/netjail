@@ -36,9 +36,11 @@ type Config struct {
 	NSIP      net.IP // namespace-side address
 	PrefixLen int    // shared prefix length; 30 by design
 
+	// Proxy listener ports. All above 1024 so the proxy needs no capability, and
+	// all chosen to avoid the common ports a wildcard listener is likely to hold.
 	HTTPPort  int // transparent + explicit HTTP proxy
 	HTTPSPort int // transparent TLS (SNI) interception
-	DNSPort   int // stub resolver; >1024 so the proxy needs no capability
+	DNSPort   int // stub resolver
 }
 
 // Default returns the built-in configuration. Callers that do not need overrides
@@ -51,9 +53,14 @@ func Default() Config {
 		HostIP:    net.IPv4(10, 99, 7, 1),
 		NSIP:      net.IPv4(10, 99, 7, 2),
 		PrefixLen: 30,
-		HTTPPort:  8080,
-		HTTPSPort: 8443,
-		DNSPort:   5353,
+		// Deliberately obscure ports. These are reached only through the
+		// namespace's redirect rules, so their values are arbitrary — but a
+		// wildcard listener anywhere on the machine (0.0.0.0:8080 is the classic)
+		// takes precedence over our specific bind on the veth address, so popular
+		// ports like 8080, 8443 and 5353 are exactly the wrong choice.
+		HTTPPort:  47080,
+		HTTPSPort: 47443,
+		DNSPort:   47053,
 	}
 }
 

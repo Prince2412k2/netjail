@@ -39,9 +39,10 @@ func TestEnvPreservesTheCallersEnvironment(t *testing.T) {
 }
 
 func TestEnvSetsProxyAndMarker(t *testing.T) {
-	got := envMap(Env(nil, netconf.Default(), "", ""))
+	cfg := netconf.Default()
+	got := envMap(Env(nil, cfg, "", ""))
 
-	const want = "http://10.99.7.1:8080"
+	want := "http://" + cfg.HostAddr(cfg.HTTPPort)
 	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
 		if got[k] != want {
 			t.Errorf("%s = %q, want %q", k, got[k], want)
@@ -55,8 +56,9 @@ func TestEnvSetsProxyAndMarker(t *testing.T) {
 // An existing proxy setting in the caller's environment must be replaced, not
 // duplicated: a stale value later in the slice would win in some readers.
 func TestEnvReplacesRatherThanDuplicates(t *testing.T) {
+	cfg := netconf.Default()
 	base := []string{"HTTPS_PROXY=http://corporate:3128"}
-	out := Env(base, netconf.Default(), "", "")
+	out := Env(base, cfg, "", "")
 
 	var count int
 	for _, e := range out {
@@ -67,7 +69,7 @@ func TestEnvReplacesRatherThanDuplicates(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("HTTPS_PROXY appears %d times, want exactly 1", count)
 	}
-	if envMap(out)["HTTPS_PROXY"] != "http://10.99.7.1:8080" {
+	if envMap(out)["HTTPS_PROXY"] != "http://"+cfg.HostAddr(cfg.HTTPPort) {
 		t.Error("the sandbox proxy must win over an inherited one")
 	}
 }

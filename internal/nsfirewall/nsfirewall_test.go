@@ -1,6 +1,7 @@
 package nsfirewall
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -33,10 +34,12 @@ func TestNSRedirectsOnlyWebAndDNS(t *testing.T) {
 	c := netconf.Default()
 	got := RenderNS(c)
 
+	// Derived from the config rather than written out, so changing a default port
+	// cannot silently invalidate what this asserts.
 	for _, want := range []string{
-		"udp dport 53 dnat to 10.99.7.1:5353",
-		"tcp dport 80 dnat to 10.99.7.1:8080",
-		"tcp dport 443 dnat to 10.99.7.1:8443",
+		fmt.Sprintf("udp dport 53 dnat to %s", c.HostAddr(c.DNSPort)),
+		fmt.Sprintf("tcp dport 80 dnat to %s", c.HostAddr(c.HTTPPort)),
+		fmt.Sprintf("tcp dport 443 dnat to %s", c.HostAddr(c.HTTPSPort)),
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing redirect %q", want)
@@ -53,17 +56,19 @@ func TestNSAcceptsOnlyProxyPorts(t *testing.T) {
 	c := netconf.Default()
 	got := RenderNS(c)
 
-	if !strings.Contains(got, "ip daddr 10.99.7.1 tcp dport { 8080, 8443 } accept") {
-		t.Errorf("missing the proxy TCP accept rule:\n%s", got)
+	wantTCP := fmt.Sprintf("ip daddr %s tcp dport { %d, %d } accept", c.HostIP, c.HTTPPort, c.HTTPSPort)
+	if !strings.Contains(got, wantTCP) {
+		t.Errorf("missing the proxy TCP accept rule %q:\n%s", wantTCP, got)
 	}
-	if !strings.Contains(got, "ip daddr 10.99.7.1 udp dport 5353 accept") {
-		t.Errorf("missing the DNS stub accept rule:\n%s", got)
+	wantUDP := fmt.Sprintf("ip daddr %s udp dport %d accept", c.HostIP, c.DNSPort)
+	if !strings.Contains(got, wantUDP) {
+		t.Errorf("missing the DNS stub accept rule %q:\n%s", wantUDP, got)
 	}
 	// The accept rules must be scoped to the host address. An unqualified port
 	// accept would let the sandbox reach port 8443 anywhere on the Internet.
 	for _, line := range strings.Split(got, "\n") {
 		if strings.Contains(line, "accept") && strings.Contains(line, "dport") {
-			if !strings.Contains(line, "ip daddr 10.99.7.1") {
+			if !strings.Contains(line, "ip daddr "+c.HostIP.String()) {
 				t.Errorf("port accept rule is not scoped to the proxy address: %q", line)
 			}
 		}

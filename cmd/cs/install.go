@@ -88,8 +88,15 @@ func cmdInstall(args []string) int {
 		out.Good("CA          generated in " + caDir)
 	}
 
-	if err := installUserUnit(); err != nil {
-		fmt.Fprintln(os.Stderr, "netjail install:", err)
+	// The policy and the CA are the parts that matter, and they are already in
+	// place by here. If only the service failed to start, report what succeeded
+	// rather than exiting with no summary and leaving the operator unsure whether
+	// to re-run this or fix something else.
+	serviceErr := installUserUnit()
+	if serviceErr != nil {
+		out.Bad("service     NOT started: " + serviceErr.Error())
+		fmt.Println()
+		fmt.Println("the policy and CA are ready; only the proxy service needs attention.")
 		return 1
 	}
 	out.Good("service     netjail-proxy enabled")
@@ -111,15 +118,24 @@ After=default.target
 
 [Service]
 ExecStart=%s
-Restart=on-failure
-RestartSec=1
 
-# The proxy needs no privilege: every port it binds is above 1024, and the
-# namespace redirects 53, 80 and 443 to them.
+# Restarting matters at boot: the user manager may start this before the system
+# unit has created the veth, so the first few binds legitimately fail. The limits
+# allow roughly a minute of retries, which is long enough for that race and short
+# enough that a genuine misconfiguration stops rather than spinning.
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+# Only sandboxing a *user* manager can actually apply. The tempting extras —
+# PrivateDevices, ProtectKernelTunables, ProtectControlGroups — all imply
+# capability-bounding-set changes that need CAP_SETPCAP, which an unprivileged
+# systemd --user does not have; including them fails the unit outright with
+# status=218/CAPABILITIES before ExecStart is ever reached.
 NoNewPrivileges=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectControlGroups=yes
+PrivateTmp=yes
+ProtectHome=read-only
 MemoryMax=512M
 
 [Install]

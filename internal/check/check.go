@@ -145,13 +145,29 @@ func Full(c netconf.Config, probe ProbeFunc) []Result {
 	// Policy checks make real requests through the proxy, using targets drawn from
 	// the operator's own policy so that what is verified is the policy in force.
 	if probe != nil {
-		pol := loadPolicy()
-		results = append(results,
-			onlyProxyPortsReachable(c, probe),
-			whitelistedRequestSucceeds(pol, probe),
-			unlistedHostBlocked(probe),
-			blockedPathBlocked(pol, probe),
-		)
+		results = append(results, onlyProxyPortsReachable(c, probe))
+
+		// A dead proxy makes every request-based check unanswerable. Reporting that
+		// once, and skipping the rest, beats three separate failures that all mean
+		// the same thing and none of which name the actual cause.
+		up := proxyRunning(c)
+		results = append(results, up)
+		if up.Status == Pass {
+			pol := loadPolicy()
+			results = append(results,
+				whitelistedRequestSucceeds(pol, probe),
+				unlistedHostBlocked(probe),
+				blockedPathBlocked(pol, probe),
+			)
+		} else {
+			for _, name := range []string{
+				"whitelisted request succeeds",
+				"non-whitelisted host blocked",
+				"blocked path blocked",
+			} {
+				results = append(results, Result{name, Skip, "needs a running proxy"})
+			}
+		}
 	}
 
 	// These two are properties of the policy store rather than of the running
@@ -184,6 +200,25 @@ func loadPolicy() *cspolicy.Policy {
 		return nil
 	}
 	return p
+}
+
+// proxyRunning reports whether anything is listening on the proxy's TLS port.
+//
+// Note what a failure here does NOT mean: the sandbox is not less contained without
+// the proxy, it is more so. With no listener there is nowhere for traffic to go,
+// which is the correct direction for a missing component.
+func proxyRunning(c netconf.Config) Result {
+	const name = "proxy running"
+	addr := c.HostAddr(c.HTTPSPort)
+
+	conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
+	if err == nil {
+		conn.Close()
+		return Result{name, Pass, "listening on " + addr}
+	}
+	return Result{name, Fail, "nothing is listening on " + addr +
+		"; first run of all? try `netjail install`, otherwise" +
+		" `systemctl --user status netjail-proxy`"}
 }
 
 // onlyProxyPortsReachable establishes that a dead proxy means no connectivity: if
