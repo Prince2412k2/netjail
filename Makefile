@@ -71,8 +71,10 @@ install: install-check
 	@echo
 	@echo "installed. next:"
 	@echo "  sudo systemctl enable --now netjail-net"
-	@echo "  netjail install     # writes a default policy, generates the CA, starts the proxy"
+	@echo "  netjail install"
 	@echo "  netjail check"
+	@echo
+	@echo "netjail install writes a default policy, generates the CA and starts the proxy."
 
 # Fail early and legibly if the binaries are missing, rather than part-way
 # through installing with a confusing `install: cannot stat` error.

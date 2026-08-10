@@ -184,7 +184,7 @@ func existingPath(parts ...string) string {
 // needing root: netjail-enter supplies the namespace, and the probe is this same
 // binary, so there is no extra tool to install.
 func runProbe(enter, self string) check.ProbeFunc {
-	return func(argv []string, timeout time.Duration) (int, error) {
+	return func(argv []string, timeout time.Duration) (int, string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout+2*time.Second)
 		defer cancel()
 
@@ -195,13 +195,15 @@ func runProbe(enter, self string) check.ProbeFunc {
 		cmd.Stderr = &stderr
 
 		err := cmd.Run()
+		out := stderr.String()
 		if err == nil {
-			return 0, nil
+			return 0, out, nil
 		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return ee.ExitCode(), nil
+			// The exit code is the finding; stderr explains it.
+			return ee.ExitCode(), out, nil
 		}
-		return 0, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		return 0, out, fmt.Errorf("%w: %s", err, strings.TrimSpace(out))
 	}
 }

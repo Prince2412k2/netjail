@@ -30,7 +30,14 @@ func probeHTTP(url string) int {
 
 	resp, err := client.Get(url)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "cs __probe: %v\n", err)
+		// Name the trust source. A request that dies in the TLS handshake looks
+		// identical to one that could not connect, and the difference is almost
+		// always whether this process could read the CA bundle.
+		trust := "CA bundle " + caBundlePath()
+		if caBundlePath() == "" {
+			trust = "system roots only (no CA bundle found — interception will fail)"
+		}
+		fmt.Fprintf(os.Stderr, "cs __probe: %v [trust: %s]\n", err, trust)
 		return check.ProbeHTTPFailed
 	}
 	defer resp.Body.Close()

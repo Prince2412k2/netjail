@@ -233,10 +233,11 @@ func onlyProxyPortsReachable(c netconf.Config, probe ProbeFunc) Result {
 
 	// Port 22 on the host address stands in for "any port that is not the proxy".
 	// It must be unreachable even though the address itself is.
-	code, err := probe([]string{"__probe", "tcp", FormatPort(c.HostIP, 22)}, 6*time.Second)
+	code, out, err := probe([]string{"__probe", "tcp", FormatPort(c.HostIP, 22)}, 6*time.Second)
 	if err != nil {
 		return Result{name, Fail, "could not run probe: " + err.Error()}
 	}
+	_ = out
 	if r, bad := probeRanOutsideSandbox(name, code); bad {
 		return r
 	}
@@ -260,7 +261,7 @@ func whitelistedRequestSucceeds(pol *cspolicy.Policy, probe ProbeFunc) Result {
 		return Result{name, Skip, "the first whitelisted host is not on port 443"}
 	}
 
-	code, err := probe([]string{"__probe", "http", url + "/"}, 20*time.Second)
+	code, out, err := probe([]string{"__probe", "http", url + "/"}, 20*time.Second)
 	if err != nil {
 		return Result{name, Fail, "could not run probe: " + err.Error()}
 	}
@@ -271,9 +272,9 @@ func whitelistedRequestSucceeds(pol *cspolicy.Policy, probe ProbeFunc) Result {
 	case ProbeHTTPReached:
 		return Result{name, Pass, url + " reached the origin"}
 	case ProbeHTTPBlocked:
-		return Result{name, Fail, url + " is whitelisted but the proxy refused it"}
+		return Result{name, Fail, url + " is whitelisted but the proxy refused it: " + firstLine(out)}
 	default:
-		return Result{name, Fail, "no response from " + url + "; is the proxy running? (systemctl --user status netjail-proxy)"}
+		return Result{name, Fail, "no response from " + url + ": " + firstLine(out)}
 	}
 }
 
@@ -283,13 +284,14 @@ func unlistedHostBlocked(probe ProbeFunc) Result {
 	const name = "non-whitelisted host blocked"
 	const target = "https://blocked-by-design.invalid/api/v2/logs"
 
-	code, err := probe([]string{"__probe", "http", target}, 20*time.Second)
+	code, out, err := probe([]string{"__probe", "http", target}, 20*time.Second)
 	if err != nil {
 		return Result{name, Fail, "could not run probe: " + err.Error()}
 	}
 	if r, bad := probeRanOutsideSandbox(name, code); bad {
 		return r
 	}
+	_ = out
 	switch code {
 	case ProbeHTTPBlocked:
 		return Result{name, Pass, "refused with host_not_whitelisted"}
@@ -314,7 +316,7 @@ func blockedPathBlocked(pol *cspolicy.Policy, probe ProbeFunc) Result {
 	}
 	url := "https://" + r.Host + r.PathPrefix
 
-	code, err := probe([]string{"__probe", "http", url}, 20*time.Second)
+	code, out, err := probe([]string{"__probe", "http", url}, 20*time.Second)
 	if err != nil {
 		return Result{name, Fail, "could not run probe: " + err.Error()}
 	}
@@ -327,14 +329,34 @@ func blockedPathBlocked(pol *cspolicy.Policy, probe ProbeFunc) Result {
 	case ProbeHTTPReached:
 		return Result{name, Fail, url + " was FORWARDED despite a blocked_paths rule; is the CA set up? (netjail setup-ca)"}
 	default:
-		return Result{name, Fail, "no response for " + url + "; cannot confirm the path rule fires"}
+		return Result{name, Fail, "no response for " + url + ": " + firstLine(out)}
 	}
 }
 
-// ProbeFunc runs argv inside the containment namespace and reports the exit code.
-// An error means the probe could not be run at all, which callers treat as a
-// failed check rather than a passed one.
-type ProbeFunc func(argv []string, timeout time.Duration) (exitCode int, err error)
+// firstLine trims a probe's stderr to something that fits on a report line.
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "no detail reported"
+	}
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	const max = 160
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
+}
+
+// ProbeFunc runs argv inside the containment namespace and reports the exit code
+// together with whatever the probe wrote to stderr. An error means the probe could
+// not be run at all, which callers treat as a failed check rather than a passed one.
+//
+// The message matters: a probe that fails for an unexpected reason is far more
+// useful when it can say why, and the alternative is an operator staring at "no
+// response" with nothing to go on.
+type ProbeFunc func(argv []string, timeout time.Duration) (exitCode int, output string, err error)
 
 func namespaceExists(c netconf.Config) Result {
 	const name = "namespace present"
@@ -470,10 +492,11 @@ func directTCPBlocked(c netconf.Config, probe ProbeFunc) Result {
 	// redirected to the proxy and would connect locally. Anything else must die
 	// in the namespace filter chain.
 	const target = "1.1.1.1:4444"
-	code, err := probe([]string{"__probe", "tcp", target}, 6*time.Second)
+	code, out, err := probe([]string{"__probe", "tcp", target}, 6*time.Second)
 	if err != nil {
 		return Result{name, Fail, "could not run probe: " + err.Error()}
 	}
+	_ = out
 	if r, bad := probeRanOutsideSandbox(name, code); bad {
 		return r
 	}
@@ -497,10 +520,11 @@ func directTCPBlocked(c netconf.Config, probe ProbeFunc) Result {
 func directUDPBlocked(c netconf.Config, probe ProbeFunc) Result {
 	const name = "UDP/QUIC egress blocked"
 	const target = "8.8.8.8:443"
-	code, err := probe([]string{"__probe", "udp", target}, 6*time.Second)
+	code, out, err := probe([]string{"__probe", "udp", target}, 6*time.Second)
 	if err != nil {
 		return Result{name, Fail, "could not run probe: " + err.Error()}
 	}
+	_ = out
 	if r, bad := probeRanOutsideSandbox(name, code); bad {
 		return r
 	}
@@ -523,10 +547,11 @@ func directUDPBlocked(c netconf.Config, probe ProbeFunc) Result {
 // reached the host.
 func proxyPortReachability(c netconf.Config, probe ProbeFunc) Result {
 	const name = "proxy reachable from namespace"
-	code, err := probe([]string{"__probe", "tcp", c.HostAddr(c.HTTPSPort)}, 6*time.Second)
+	code, out, err := probe([]string{"__probe", "tcp", c.HostAddr(c.HTTPSPort)}, 6*time.Second)
 	if err != nil {
 		return Result{name, Fail, "could not run probe: " + err.Error()}
 	}
+	_ = out
 	if r, bad := probeRanOutsideSandbox(name, code); bad {
 		return r
 	}

@@ -143,7 +143,7 @@ func TestProbeOutsideSandboxNeverPasses(t *testing.T) {
 	cfg := netconf.Default()
 
 	for _, code := range []int{ProbeNotContained, 125} {
-		probe := func([]string, time.Duration) (int, error) { return code, nil }
+		probe := func([]string, time.Duration) (int, string, error) { return code, "", nil }
 
 		for _, got := range []Result{
 			directTCPBlocked(cfg, probe),
@@ -160,7 +160,7 @@ func TestProbeOutsideSandboxNeverPasses(t *testing.T) {
 // A probe that reaches a real host and is refused proves the packet escaped, so
 // it must fail just as loudly as one that connects.
 func TestRefusedCountsAsEscape(t *testing.T) {
-	probe := func([]string, time.Duration) (int, error) { return ProbeRefused, nil }
+	probe := func([]string, time.Duration) (int, string, error) { return ProbeRefused, "", nil }
 	if got := directTCPBlocked(netconf.Default(), probe); got.Status != Fail {
 		t.Fatalf("a refusal from the Internet means the packet escaped; got %s", got.Status)
 	}
@@ -168,7 +168,7 @@ func TestRefusedCountsAsEscape(t *testing.T) {
 
 func TestBlockedAndUnreachableCountAsContained(t *testing.T) {
 	for _, code := range []int{ProbeBlocked, ProbeTimeout, ProbeUnreached} {
-		probe := func([]string, time.Duration) (int, error) { return code, nil }
+		probe := func([]string, time.Duration) (int, string, error) { return code, "", nil }
 		if got := directTCPBlocked(netconf.Default(), probe); got.Status != Pass {
 			t.Errorf("probe status %d should pass, got %s: %s", code, got.Status, got.Detail)
 		}
