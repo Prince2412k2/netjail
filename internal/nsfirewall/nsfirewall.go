@@ -57,19 +57,15 @@ func RenderNS(c netconf.Config) string {
 	fmt.Fprintf(&b, "table ip %s {\n", NSTableNAT)
 	b.WriteString("  chain output {\n")
 	b.WriteString("    type nat hook output priority -100; policy accept;\n")
-	// DNS is redirected before the loopback exemption, and therefore *including*
-	// loopback destinations.
-	//
-	// This matters because cs-enter joins the network namespace with setns alone —
-	// it creates no mount namespace, so a sandboxed process reads the host's
-	// /etc/resolv.conf. On a systemd-resolved machine that names 127.0.0.53, which
-	// inside the namespace is the namespace's own empty loopback: any resolver that
-	// actually speaks DNS (Go's, musl's, dig) would get nothing at all. Catching
-	// loopback here sends those queries to the stub instead, and netfilter re-routes
-	// the packet out the veth after the translation.
+	// Loopback is exempt. Redirecting DNS aimed at 127.0.0.53 was tried and does
+	// not work: DNAT rewrites only the destination, so the packet still carries
+	// source 127.0.0.1, which the kernel refuses to emit on a real interface.
+	// Making it work would need SNAT and route_localnet on top, for a problem that
+	// belongs elsewhere — cs-enter bind-mounts the namespace's resolv.conf so that
+	// resolvers are pointed at the stub in the first place.
+	b.WriteString("    oifname \"lo\" return\n")
 	fmt.Fprintf(&b, "    udp dport 53 dnat to %s\n", c.HostAddr(c.DNSPort))
 	fmt.Fprintf(&b, "    tcp dport 53 dnat to %s\n", c.HostAddr(c.DNSPort))
-	b.WriteString("    oifname \"lo\" return\n")
 	fmt.Fprintf(&b, "    tcp dport 80 dnat to %s\n", c.HostAddr(c.HTTPPort))
 	fmt.Fprintf(&b, "    tcp dport 443 dnat to %s\n", c.HostAddr(c.HTTPSPort))
 	b.WriteString("  }\n")

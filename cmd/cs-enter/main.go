@@ -34,6 +34,10 @@ import (
 // nsPath is the namespace this binary will join. Override at build time only.
 var nsPath = "/run/netns/netjail"
 
+// resolvConfPath is the namespace's resolver configuration, bind-mounted over
+// /etc/resolv.conf for the sandboxed process. Compile-time, like nsPath.
+var resolvConfPath = "/etc/netns/netjail/resolv.conf"
+
 // exitSetupFailed reports that netjail-enter could not do its own job — it could not
 // join the namespace or could not shed its privileges — as distinct from the
 // target command failing.
@@ -48,6 +52,14 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: netjail-enter <command> [args...]")
 		os.Exit(2)
+	}
+
+	// Point the process at the namespace's resolver before joining it. Failure here
+	// is not fatal: glibc's NSS reaches the host resolver over a unix socket and
+	// keeps working, so a warning beats refusing to launch.
+	if err := privateResolvConf(); err != nil {
+		fmt.Fprintf(os.Stderr, "netjail-enter: warning: %v\n", err)
+		fmt.Fprintln(os.Stderr, "netjail-enter: warning: programs that speak DNS directly (Go, musl, dig) may not resolve")
 	}
 
 	// Join the namespace. This is the only operation that needs the capability,
@@ -79,6 +91,40 @@ func main() {
 		fmt.Fprintf(os.Stderr, "netjail-enter: exec %s: %v\n", path, err)
 		os.Exit(126)
 	}
+}
+
+// privateResolvConf gives this process its own view of /etc/resolv.conf.
+//
+// Why this is necessary: setns(CLONE_NEWNET) changes the network namespace and
+// nothing else, so a sandboxed process keeps reading the host's
+// /etc/resolv.conf. On a systemd-resolved machine that names 127.0.0.53, which
+// inside the namespace is the namespace's own empty loopback — so Go's resolver,
+// musl and dig get nothing at all. `ip netns exec` solves this with exactly the
+// same bind mount; cs does not use ip, so it has to do it itself.
+//
+// Why it is not filesystem isolation: one file is replaced. The working directory,
+// $HOME, every binary, node_modules, ~/.agent-config and ~/.ssh are the live host
+// filesystem, shared and writable, exactly as they were.
+func privateResolvConf() error {
+	if _, err := os.Stat(resolvConfPath); err != nil {
+		return fmt.Errorf("no namespace resolv.conf at %s: %w", resolvConfPath, err)
+	}
+
+	if err := syscall.Unshare(syscall.CLONE_NEWNS); err != nil {
+		return fmt.Errorf("unshare(CLONE_NEWNS): %w", err)
+	}
+
+	// Mandatory, and the dangerous part if omitted. systemd leaves / shared, so
+	// without this the bind mount below propagates back into the host's mount
+	// namespace and replaces the real /etc/resolv.conf for the whole machine.
+	if err := syscall.Mount("none", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, ""); err != nil {
+		return fmt.Errorf("making / private: %w", err)
+	}
+
+	if err := syscall.Mount(resolvConfPath, "/etc/resolv.conf", "", syscall.MS_BIND, ""); err != nil {
+		return fmt.Errorf("bind-mounting %s: %w", resolvConfPath, err)
+	}
+	return nil
 }
 
 // Linux capability and prctl constants. Spelled out rather than imported from
