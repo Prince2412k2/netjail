@@ -247,11 +247,11 @@ func TestMatcherTrailingDotFQDN(t *testing.T) {
 	}
 	m := NewMatcher(p)
 	cases := map[string]bool{
-		"api.anthropic.com.":  true,  // exact + trailing dot
-		"api.anthropic.com":   true,  // exact
-		"a.github.com.":       true,  // wildcard + trailing dot
-		"github.com.":         false, // apex excluded even with dot
-		"evil.com.":           false,
+		"api.anthropic.com.": true,  // exact + trailing dot
+		"api.anthropic.com":  true,  // exact
+		"a.github.com.":      true,  // wildcard + trailing dot
+		"github.com.":        false, // apex excluded even with dot
+		"evil.com.":          false,
 	}
 	for name, want := range cases {
 		if got := m.Matches(name); got != want {

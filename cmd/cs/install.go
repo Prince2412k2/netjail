@@ -10,6 +10,7 @@ import (
 	"github.com/gateway/netjail/internal/csca"
 	"github.com/gateway/netjail/internal/cspolicy"
 	"github.com/gateway/netjail/internal/ui"
+	"github.com/gateway/netjail/internal/userdirs"
 )
 
 // defaultPolicy is deliberately small. It covers what an AI coding agent itself needs and
@@ -34,12 +35,10 @@ const defaultPolicy = `{
 }
 `
 
+// configDir delegates to userdirs so that a command run with sudo still reads and
+// writes the invoking user's configuration rather than root's.
 func configDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("cs: locating home directory: %w", err)
-	}
-	return filepath.Join(home, ".config", "netjail"), nil
+	return userdirs.ConfigDir()
 }
 
 func cmdInstall(args []string) int {

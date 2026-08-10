@@ -15,6 +15,7 @@ import (
 	"github.com/gateway/netjail/internal/netconf"
 	"github.com/gateway/netjail/internal/netns"
 	"github.com/gateway/netjail/internal/shellenv"
+	"github.com/gateway/netjail/internal/userdirs"
 )
 
 // launchFlags are the flags shared by run and shell.
@@ -167,11 +168,11 @@ func caBundlePath() string { return existingPath("ca", "bundle.crt") }
 func caCertPath() string   { return existingPath("ca", "ca.crt") }
 
 func existingPath(parts ...string) string {
-	home, err := os.UserHomeDir()
+	dir, err := userdirs.ConfigDir()
 	if err != nil {
 		return ""
 	}
-	p := filepath.Join(append([]string{home, ".config", "netjail"}, parts...)...)
+	p := filepath.Join(append([]string{dir}, parts...)...)
 	if _, err := os.Stat(p); err != nil {
 		return ""
 	}

@@ -31,6 +31,7 @@ import (
 	"github.com/gateway/netjail/internal/netconf"
 	"github.com/gateway/netjail/internal/policystore"
 	"github.com/gateway/netjail/internal/shellenv"
+	"github.com/gateway/netjail/internal/userdirs"
 )
 
 func main() {
@@ -47,11 +48,11 @@ func main() {
 }
 
 func defaultConfigDir() string {
-	home, err := os.UserHomeDir()
+	dir, err := userdirs.ConfigDir()
 	if err != nil {
 		return "."
 	}
-	return filepath.Join(home, ".config", "netjail")
+	return dir
 }
 
 func run(configDir string) error {

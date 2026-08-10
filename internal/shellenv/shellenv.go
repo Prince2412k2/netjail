@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/gateway/netjail/internal/netconf"
+	"github.com/gateway/netjail/internal/userdirs"
 )
 
 // Marker is the environment variable a sandboxed process can test to discover it
@@ -245,14 +246,8 @@ func escapeForShell(s string) string {
 }
 
 // RuntimeDir returns the per-user runtime directory for netjail state.
-//
-// It refuses to fall back to /tmp: a world-writable directory is the wrong place
-// for a file that shapes how a shell starts, and an unset XDG_RUNTIME_DIR is a
-// broken session rather than something to work around.
+// Delegated so there is one implementation, and one place that knows how to find
+// the invoking user's directory when the process has been elevated with sudo.
 func RuntimeDir() (string, error) {
-	base := os.Getenv("XDG_RUNTIME_DIR")
-	if base == "" {
-		return "", fmt.Errorf("shellenv: XDG_RUNTIME_DIR is not set; refusing to fall back to a world-writable directory")
-	}
-	return filepath.Join(base, "netjail"), nil
+	return userdirs.RuntimeDir()
 }

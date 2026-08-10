@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +24,7 @@ import (
 	"github.com/gateway/netjail/internal/netconf"
 	"github.com/gateway/netjail/internal/netns"
 	"github.com/gateway/netjail/internal/nsfirewall"
+	"github.com/gateway/netjail/internal/userdirs"
 )
 
 // Status is the outcome of one check.
@@ -186,12 +186,16 @@ func Full(c netconf.Config, probe ProbeFunc) []Result {
 
 // loadPolicy reads the policy from disk for check purposes. A nil result simply
 // means the policy-dependent checks cannot pick a target and will say so.
+//
+// The path comes from userdirs rather than $HOME so that `sudo netjail check` reads the
+// operator's policy. Using $HOME made it read /root's, find nothing, and skip the
+// two checks that matter most while reporting everything else green.
 func loadPolicy() *cspolicy.Policy {
-	home, err := os.UserHomeDir()
+	path, err := userdirs.PolicyPath()
 	if err != nil {
 		return nil
 	}
-	body, err := os.ReadFile(filepath.Join(home, ".config", "netjail", "policy.json"))
+	body, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}

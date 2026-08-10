@@ -177,7 +177,6 @@ func (d *Daemon) readopt(runID string) {
 	}()
 }
 
-
 // Handler returns the ipc.Handler that dispatches Setup/PS requests.
 func (d *Daemon) Handler() ipc.Handler {
 	return func(cred ipc.PeerCred, typ api.MsgType, body []byte) (api.MsgType, any) {
