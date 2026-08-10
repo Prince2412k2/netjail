@@ -16,12 +16,18 @@ Plain `some-cli` is untouched. Nothing named `some-cli` is placed on `$PATH`.
 ## Install
 
 ```bash
-make build                                    # as your normal user
-sudo make install                             # binaries, capability, system unit
-sudo systemctl enable --now netjail-net # namespace + firewall
-netjail install                                    # policy, CA, proxy service
-netjail check                                      # verify
+make build
+sudo make install
+sudo systemctl enable --now netjail-net
+netjail install
+netjail check
 ```
+
+In order: build as your normal user; install binaries, the capability and the
+system unit; create the namespace and firewall; write the policy, generate the CA
+and start the proxy; verify. Commands are given without trailing comments on
+purpose — `make` and `fish` both treat a `#` on a command line as an argument, which
+silently skips the step.
 
 Build and install are separate on purpose: `sudo make install` does not compile,
 because building as root writes root-owned files into your Go cache and needs the
@@ -254,6 +260,44 @@ sudo systemctl restart netjail-net
 ```
 
 Both must fail. The second proves the host layers carry the invariant alone.
+
+## Verified
+
+Confirmed on Ubuntu, kernel 6.8.0-136-generic, against a live an AI coding agent session.
+`netjail check`: ten of ten runnable assertions pass.
+
+Real decisions from the event log:
+
+```
+blocked_path
+    api.anthropic.com/api/event_logging
+    api.anthropic.com/api/event_logging/v2/batch
+    api.anthropic.com/api/telemetry/metrics
+host_not_whitelisted
+    http-intake.logs.us5.datadoghq.com/
+    otel.vaanilabs.ai/
+    backboard.railway.com/
+allowed
+    api.anthropic.com/v1/messages
+    api.anthropic.com/v1/mcp_servers
+    api.github.com/repos/railwayapp/cli/releases/latest
+```
+
+Telemetry blocked and the API working on the *same hostname* is only possible
+because TLS is intercepted; an SNI-only proxy could not separate them.
+
+Direct connection attempts, by hand:
+
+| | Result |
+|---|---|
+| `create_connection(("1.1.1.1",443))` | `ConnectionRefused` — redirected to the proxy, which had no listener yet |
+| same, with the namespace ruleset flushed | `TimeoutError` — the packet left and died on the host |
+| `curl https://api.anthropic.com/v1/messages` | `405` — reached the origin |
+| `curl https://api.anthropic.com/api/event_logging/v2/batch` | `403` |
+| `curl https://example.com/` | connection closed |
+
+The privacy guarantee was checked against the whole accumulated log: no `?`, no
+`api_key`, no `token=`, no `sk-ant` anywhere in it.
 
 ## Known limits
 
