@@ -212,9 +212,24 @@ containment depends on one surviving your dotfiles.
 ## CA trust
 
 `netjail install` generates a CA in `~/.config/netjail/ca/`. **The host trust
-store is never modified.** Trust is injected only into processes started by `netjail`,
-via `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`,
-`NODE_EXTRA_CA_CERTS`, `DENO_CERT`, `CARGO_HTTP_CAINFO`, `AWS_CA_BUNDLE`.
+store is never modified.**
+
+Trust reaches the sandboxed process two ways, because one is not enough:
+
+1. **The default trust path is replaced.** `netjail-enter` bind-mounts the sandbox bundle
+   over `/etc/ssl/certs/ca-certificates.crt` inside the process's private mount
+   namespace. Anything reading the system store — Python's `ssl`, the OpenSSL CLI,
+   most C programs — verifies intercepted TLS with no environment cooperation at
+   all. The host's file is untouched; the mount is private and cannot propagate.
+2. **Environment variables**, as a convenience for tools with their own paths:
+   `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`,
+   `NODE_EXTRA_CA_CERTS`, `DENO_CERT`, `CARGO_HTTP_CAINFO`, `AWS_CA_BUNDLE`.
+
+The first exists because the second is not reliable. Environment variables are set
+before exec, so anything started afterwards can overwrite them — and something did:
+`SSL_CERT_FILE` was found reset to the system bundle inside a live sandbox, so curl
+kept working from `CURL_CA_BUNDLE` while Python failed with
+`CERTIFICATE_VERIFY_FAILED` on the same request through the same proxy.
 
 The bundle is the system roots **plus** ours, so a sandboxed tool does not lose
 trust in the public Internet. Upstream connections are verified in full against the

@@ -25,6 +25,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -38,6 +41,24 @@ var nsPath = "/run/netns/netjail"
 // resolvConfPath is the namespace's resolver configuration, bind-mounted over
 // /etc/resolv.conf for the sandboxed process. Compile-time, like nsPath.
 var resolvConfPath = "/etc/netns/netjail/resolv.conf"
+
+// systemCABundle is the distribution trust store, and the target of a bind mount
+// that puts the sandbox CA into the path every TLS library looks at by default.
+//
+// Injecting trust through the environment alone turned out to be fragile: cs sets
+// SSL_CERT_FILE, and anything started later can set it again. On one machine
+// something reset it to this very path, which does not contain the sandbox CA — so
+// curl kept working from CURL_CA_BUNDLE while Python failed with
+// CERTIFICATE_VERIFY_FAILED, for the same request through the same proxy.
+//
+// Replacing the file itself inside the private mount namespace makes the default
+// answer correct, so clobbering the variable no longer matters. The host's store is
+// untouched: the mount is private and cannot propagate.
+var systemCABundle = "/etc/ssl/certs/ca-certificates.crt"
+
+// caBundleRelPath is where cs keeps the bundle it generates, relative to the
+// invoking user's home directory.
+const caBundleRelPath = ".config/netjail/ca/bundle.crt"
 
 // hostSockets are unix sockets that would let a sandboxed process reach the
 // Internet without going anywhere near the network namespace.
@@ -108,6 +129,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "netjail-enter: warning: programs that speak DNS directly (Go, musl, dig) may not resolve")
 	}
 
+	// Make the sandbox CA the default answer, so a tool that reads the system trust
+	// store — or one whose SSL_CERT_FILE was overwritten by something started after
+	// cs — still verifies intercepted TLS.
+	if err := privateCABundle(); err != nil {
+		fmt.Fprintf(os.Stderr, "netjail-enter: warning: %v\n", err)
+		fmt.Fprintln(os.Stderr, "netjail-enter: warning: https interception may fail for tools that read the system trust store")
+	}
+
 	// Cut off the host daemons that would do networking on the caller's behalf.
 	// Best-effort by design: a machine without docker has nothing to block, and
 	// failing to launch over an absent socket would be absurd.
@@ -174,6 +203,30 @@ func privateResolvConf() error {
 
 	if err := syscall.Mount(resolvConfPath, "/etc/resolv.conf", "", syscall.MS_BIND, ""); err != nil {
 		return fmt.Errorf("bind-mounting %s: %w", resolvConfPath, err)
+	}
+	return nil
+}
+
+// privateCABundle puts the sandbox CA into the default trust path for this process.
+//
+// The bundle location is derived from the caller's own uid via /etc/passwd, not from
+// anything they passed in, so this binary still takes no input before it drops
+// privileges. Best-effort: no CA yet simply means no interception to trust.
+func privateCABundle() error {
+	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
+	if err != nil {
+		return fmt.Errorf("looking up uid %d: %w", os.Getuid(), err)
+	}
+	bundle := filepath.Join(u.HomeDir, caBundleRelPath)
+
+	if _, err := os.Stat(bundle); err != nil {
+		return fmt.Errorf("no CA bundle at %s: %w", bundle, err)
+	}
+	if _, err := os.Stat(systemCABundle); err != nil {
+		return fmt.Errorf("no system trust store at %s: %w", systemCABundle, err)
+	}
+	if err := syscall.Mount(bundle, systemCABundle, "", syscall.MS_BIND, ""); err != nil {
+		return fmt.Errorf("bind-mounting %s over %s: %w", bundle, systemCABundle, err)
 	}
 	return nil
 }
