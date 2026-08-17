@@ -97,7 +97,7 @@ func (p *Proxy) init() {
 			ResponseHeaderTimeout: upstreamTimeout,
 			MaxIdleConnsPerHost:   8,
 			ForceAttemptHTTP2:     true,
-			// Never buffer a response: an AI coding agent streams, and a buffered proxy
+			// Never buffer a response: many API clients stream, and a buffered proxy
 			// would turn a token stream into one delayed blob.
 			DisableCompression: false,
 		}

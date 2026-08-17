@@ -32,7 +32,7 @@ const Marker = "NETJAIL"
 type Options struct {
 	NoTint  bool   // suppress the OSC 11 background tint
 	NoTitle bool   // suppress the OSC 0 window title
-	Label   string // what to show in the title and prompt, e.g. "some-cli"
+	Label   string // what to show in the title and prompt, e.g. the command name
 }
 
 // Env returns the full environment for a sandboxed process: the caller's own
@@ -110,7 +110,7 @@ func merge(base []string, overrides map[string]string) []string {
 const (
 	// tintOn sets the terminal's default background to a dark red. TUIs render
 	// against the default background rather than replacing it, so the tint stays
-	// visible underneath an AI coding agent, vim, htop and everything else.
+	// visible underneath full-screen terminal apps, vim, htop and everything else.
 	tintOn = "\033]11;#1a0d0d\007"
 	// tintOff restores the terminal's configured background.
 	tintOff = "\033]111\007"

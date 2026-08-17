@@ -98,7 +98,7 @@ func cmdShell(args []string) int {
 	return launch(argv, f.opts, extraEnv)
 }
 
-// launch is the single path into the sandbox, shared by run, shell and some-cli.
+// launch is the single path into the sandbox, shared by run and shell.
 func launch(argv []string, opts shellenv.Options, extraEnv []string) int {
 	cfg, err := netconf.Load(netconf.DefaultPath)
 	if err != nil {

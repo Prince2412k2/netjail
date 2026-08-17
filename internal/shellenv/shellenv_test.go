@@ -220,7 +220,7 @@ func TestTintAndTitleRespectOptions(t *testing.T) {
 	if Tint(Options{NoTint: true}) != "" {
 		t.Error("--no-tint must suppress the tint")
 	}
-	if !strings.Contains(Title(Options{Label: "some-cli"}), "some-cli") {
+	if !strings.Contains(Title(Options{Label: "myapp"}), "myapp") {
 		t.Error("title should carry the label")
 	}
 	if Title(Options{NoTitle: true}) != "" {

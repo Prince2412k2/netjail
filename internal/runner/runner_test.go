@@ -78,14 +78,14 @@ func TestParseRunFlagsEmptyTarget(t *testing.T) {
 }
 
 func TestParseObserveFlags(t *testing.T) {
-	flags, target, err := ParseObserveFlags([]string{"--log", "/tmp/o.jsonl", "--", "some-cli"})
+	flags, target, err := ParseObserveFlags([]string{"--log", "/tmp/o.jsonl", "--", "myapp"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if flags.Log != "/tmp/o.jsonl" {
 		t.Fatalf("unexpected log path: %q", flags.Log)
 	}
-	if len(target) != 1 || target[0] != "some-cli" {
+	if len(target) != 1 || target[0] != "myapp" {
 		t.Fatalf("unexpected target: %v", target)
 	}
 }
@@ -182,7 +182,7 @@ func TestPSWithClientEmpty(t *testing.T) {
 func TestPSWithClientRows(t *testing.T) {
 	resp := api.PSResponse{Runs: []api.TrackedProc{
 		{PID: 111, Binary: "curl", PolicySource: "flags", RunID: "r1", StartedAtUnix: 1000},
-		{PID: 222, Binary: "some-cli", PolicySource: "policy.yaml", RunID: "r2", StartedAtUnix: 2000},
+		{PID: 222, Binary: "myapp", PolicySource: "policy.yaml", RunID: "r2", StartedAtUnix: 2000},
 	}}
 	var out, errOut bytes.Buffer
 	code := PSWithClient(&fakePSClient{resp: resp}, &out, &errOut)
@@ -196,7 +196,7 @@ func TestPSWithClientRows(t *testing.T) {
 	if !strings.Contains(lines[1], "111") || !strings.Contains(lines[1], "curl") || !strings.Contains(lines[1], "r1") {
 		t.Fatalf("unexpected row 1: %q", lines[1])
 	}
-	if !strings.Contains(lines[2], "222") || !strings.Contains(lines[2], "some-cli") || !strings.Contains(lines[2], "r2") {
+	if !strings.Contains(lines[2], "222") || !strings.Contains(lines[2], "myapp") || !strings.Contains(lines[2], "r2") {
 		t.Fatalf("unexpected row 2: %q", lines[2])
 	}
 }

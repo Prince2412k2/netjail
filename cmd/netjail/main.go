@@ -1,7 +1,7 @@
 // Command netjail launches any process inside the containment namespace and
 // reports on the state of the sandbox. It has no special knowledge of what it
-// is running — a shell, a test suite, npm install, or an AI coding agent are all just
-// an argument.
+// is running — a shell, a test suite, npm install, or an AI coding agent are
+// all just an argument.
 //
 // It is unprivileged. The only privileged step in a launch is netjail-enter,
 // which carries a file capability and is exec'd; netjail itself never needs
@@ -27,13 +27,6 @@ func main() {
 		os.Exit(cmdRun(args))
 	case "shell":
 		os.Exit(cmdShell(args))
-	case "some-cli":
-		// Sugar for the common case. Everything after `some-cli` goes to an AI coding agent
-		// untouched — `netjail some-cli --resume`, `netjail some-cli -c`, `netjail some-cli --model opus`
-		// all behave exactly as the bare command would. netjail's own flags are not
-		// accepted here for that reason; use `netjail run --no-tint some-cli ...` if you
-		// need them.
-		os.Exit(cmdRun(append([]string{"some-cli"}, args...)))
 	case "logs":
 		os.Exit(cmdLogs(args))
 	case "check":
@@ -66,8 +59,6 @@ func usage(w *os.File) {
 usage:
   netjail run <command> [args...]  run any command inside the sandbox
   netjail shell                    start a sandboxed interactive shell
-  netjail some-cli [args...]         sugar for "netjail run some-cli"; every
-                                    argument is passed straight through
   netjail logs [--verbose|--json]  watch requests live
   netjail check [--full]           verify containment
   netjail status                   show sandbox state
@@ -77,17 +68,14 @@ usage:
 
 The sandboxed process keeps your filesystem, working directory, HOME, user,
 binaries and environment. Only its networking is restricted: every child
-process it spawns is contained too, automatically. This works for any command
-— a shell, a test suite, npm install, a Python script, an AI coding agent — the
-program you run is just an argument, netjail does not treat any of them
-specially except "some-cli", which is sugar for convenience.
+process it spawns is contained too, automatically. This works for any
+command — a shell, a test suite, npm install, a Python script, an AI coding
+agent — the program you run is just an argument, netjail has no special
+knowledge of any of them.
 
 flags for run/shell (before the command):
   --no-tint     do not tint the terminal background
   --no-title    do not set the terminal window title
-
-  netjail some-cli passes everything through to an AI coding agent, so use
-  "netjail run --no-tint some-cli ..." if you need these flags with it.
 `)
 }
 

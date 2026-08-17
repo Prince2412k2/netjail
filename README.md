@@ -12,7 +12,7 @@ not just whole hosts.
 
 netjail run pytest
 netjail run npm install
-netjail run some-cli
+netjail run some-ai-coding-agent
 netjail shell
 ```
 

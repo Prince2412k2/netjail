@@ -15,7 +15,7 @@ netjail run pytest
 netjail run npm install
 netjail run python3 scrape.py
 netjail run ./some-binary-someone-sent-you
-netjail run some-cli
+netjail run some-ai-coding-agent
 netjail shell               # an interactive sandboxed shell
 ```
 
@@ -124,7 +124,6 @@ netjail logs                                  # watch requests live, in another 
 ```
 netjail run <command> [args...]   run any command inside the sandbox
 netjail shell                     start a sandboxed interactive shell
-netjail some-cli [args...]          sugar for "netjail run some-cli"
 
 netjail logs [--verbose|--json]   watch requests live
 netjail status                    current state: namespace, proxy, policy, CA
@@ -148,9 +147,6 @@ netjail run --no-tint --no-title <command>
 
 - `--no-tint` — don't tint the terminal background
 - `--no-title` — don't set the terminal window title
-
-(`netjail some-cli` passes every argument straight to an AI coding agent, so these two
-flags aren't available there — use `netjail run --no-tint some-cli ...` instead.)
 
 ### What you'll notice while it's active
 
@@ -278,10 +274,10 @@ filtering. Add it to `no_intercept` in the policy to let it through untouched
 
 ## Common workflows
 
-**Running an AI coding agent** (an AI coding agent, or any other CLI tool that calls
-out to APIs on your behalf):
+**Running an AI coding agent, or any other CLI tool that calls out to APIs on
+your behalf:**
 ```bash
-netjail some-cli
+netjail run some-ai-coding-agent
 ```
 
 **Trying an unfamiliar CLI tool or script before trusting it fully:**

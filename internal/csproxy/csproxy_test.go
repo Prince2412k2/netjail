@@ -357,8 +357,9 @@ func TestNonTLSOnTLSPortIsRefused(t *testing.T) {
 
 // ---- streaming --------------------------------------------------------------
 
-// an AI coding agent streams its API responses. A proxy that buffers would turn a token
-// stream into one delayed blob, so the first byte must arrive well before the last.
+// Many API clients (streaming LLM responses among them) depend on this. A proxy
+// that buffers would turn a token stream into one delayed blob, so the first byte
+// must arrive well before the last.
 func TestStreamedResponseIsNotBuffered(t *testing.T) {
 	h := newHarness(t)
 

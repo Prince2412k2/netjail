@@ -48,7 +48,3 @@ or iptables binding, a DNS library for the proxy, and a CLI/flag + YAML library.
 - `observe` mode: log-only with full egress allowed, or log-only through the same proxy?
 - Privilege model: require root, or setuid/capabilities helper? Preflight check wording.
 
-## Harness notes
-
-Tool installs (the memory plugin, codegraph, mgrep) were **deferred** at user request — see
-`the harness manifest` recheck list. Run org-init refresh to install when ready.

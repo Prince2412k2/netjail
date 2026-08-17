@@ -13,25 +13,19 @@ import (
 	"github.com/gateway/netjail/internal/userdirs"
 )
 
-// defaultPolicy is deliberately small. It covers what an AI coding agent itself needs and
-// nothing else; every addition is a channel the sandboxed process can also use, so
-// the starting point should be uncomfortable rather than convenient.
-//
-// The two blocked paths are an AI coding agent's telemetry endpoints, which is the case
-// that motivated path filtering in the first place.
+// defaultPolicy is deliberately small and generic. It covers a handful of common
+// developer hosts and nothing specific to any one program; every addition is a
+// channel the sandboxed process can also use, so the starting point should be
+// uncomfortable rather than convenient. Add whatever the command you're actually
+// running needs with `netjail policy allow`, guided by `netjail logs`.
 const defaultPolicy = `{
   "whitelist": [
-    "api.anthropic.com:443",
-    "downloads.example.com:443",
-    "registry.npmjs.org:443",
     "github.com:443",
     "api.github.com:443",
-    "*.githubusercontent.com:443"
+    "*.githubusercontent.com:443",
+    "registry.npmjs.org:443"
   ],
-  "blocked_paths": [
-    { "host": "api.anthropic.com", "path_prefix": "/api/event_logging" },
-    { "host": "api.anthropic.com", "path_prefix": "/api/telemetry/metrics" }
-  ]
+  "blocked_paths": []
 }
 `
 
@@ -103,7 +97,7 @@ func cmdInstall(args []string) int {
 	fmt.Println()
 	fmt.Println("next:")
 	fmt.Println("  netjail check          verify containment")
-	fmt.Println("  netjail some-cli         run an AI coding agent sandboxed")
+	fmt.Println("  netjail run <command>  run anything sandboxed")
 	fmt.Println("  netjail logs           watch what it reaches for")
 	return 0
 }
@@ -223,7 +217,7 @@ func cmdSetupCA(args []string) int {
 
 	fmt.Printf("CA written to %s\n", caDir)
 	fmt.Println("the host trust store was not modified; trust is injected only into")
-	fmt.Println("processes started by netjail run / netjail shell / netjail some-cli")
+	fmt.Println("processes started by netjail run / netjail shell")
 	if rotate {
 		fmt.Println()
 		fmt.Println("restart the proxy to pick it up: systemctl --user restart netjail-proxy")

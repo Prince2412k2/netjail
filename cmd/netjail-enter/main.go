@@ -182,9 +182,10 @@ func main() {
 // musl and dig get nothing at all. `ip netns exec` solves this with exactly the
 // same bind mount; netjail does not use ip, so it has to do it itself.
 //
-// Why it is not filesystem isolation: one file is replaced. The working directory,
-// $HOME, every binary, node_modules, ~/.agent-config and ~/.ssh are the live host
-// filesystem, shared and writable, exactly as they were.
+// Why it is not filesystem isolation: one file is replaced. The working
+// directory, $HOME, every binary, node_modules, an agent's own config
+// directory and ~/.ssh are the live host filesystem, shared and writable,
+// exactly as they were.
 func privateResolvConf() error {
 	if _, err := os.Stat(resolvConfPath); err != nil {
 		return fmt.Errorf("no namespace resolv.conf at %s: %w", resolvConfPath, err)

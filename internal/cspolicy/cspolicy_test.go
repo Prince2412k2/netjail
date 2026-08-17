@@ -33,7 +33,7 @@ func TestBriefExamples(t *testing.T) {
 		host, path string
 		want       Reason
 	}{
-		{"downloads.example.com", "/example-releases/2.1.226/linux-x64/some-cli", ReasonAllowed},
+		{"downloads.example.com", "/example-releases/2.1.226/linux-x64/example-cli", ReasonAllowed},
 		{"api.anthropic.com", "/v1/messages", ReasonAllowed},
 		{"api.anthropic.com", "/api/event_logging/v2/batch", ReasonBlockedPath},
 	}
@@ -275,7 +275,7 @@ func TestCheckHostRejectsMalformedTarget(t *testing.T) {
 }
 
 // Identical bytes must produce an identical version, and any change must produce a
-// different one, so netjail status and the logs can identify a policy revision.
+// different one, so cs status and the logs can identify a policy revision.
 func TestVersionIsStableAndSensitive(t *testing.T) {
 	a := mustCompile(t, sample)
 	b := mustCompile(t, sample)

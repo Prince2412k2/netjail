@@ -1,17 +1,17 @@
 # netjail
 
 Run any command with **only its network isolated**. Same filesystem, same user,
-same `$HOME`, same binaries, same `~/.agent-config`. Every child process is contained
-automatically.
+same `$HOME`, same binaries, same config directories. Every child process is
+contained automatically.
 
 ```bash
-netjail some-cli                # an AI coding agent, sandboxed
-netjail shell                 # a sandboxed shell; your bashrc runs normally
-netjail run npm install       # anything
-netjail logs                  # watch what it reaches for, live
+netjail run some-cli           # anything
+netjail shell                  # a sandboxed shell; your bashrc runs normally
+netjail run npm install
+netjail logs                   # watch what it reaches for, live
 ```
 
-Plain `some-cli` is untouched. Nothing named `some-cli` is placed on `$PATH`.
+The unsandboxed command is untouched. Nothing on `$PATH` is shadowed or wrapped.
 
 ## Install
 
@@ -36,7 +36,7 @@ toolchain on root's `PATH`, which `sudo`'s `secure_path` usually strips.
 ## How it holds
 
 ```
-  some-cli + every child
+  your command + every child
         │
         ▼
   netns netjail          10.99.7.2/30
@@ -124,8 +124,8 @@ otherwise                 → allow
 
 ### Hot reload
 
-Save the file; the next request uses it. Nothing restarts — not the agent, not the
-namespace, not the proxy.
+Save the file; the next request uses it. Nothing restarts — not the sandboxed
+command, not the namespace, not the proxy.
 
 - The new policy is fully compiled and validated **before** it replaces the old one.
 - A broken edit keeps the previous policy and logs `POLICY RELOAD FAILED`.
@@ -149,7 +149,7 @@ netjail logs --json
 Minimal mode:
 
 ```
-🛡️  downloads.example.com/example-releases/2.1.226/linux-x64/some-cli ●
+🛡️  downloads.example.com/example-releases/2.1.226/linux-x64/example-cli ●
 🛡️  api.anthropic.com/v1/messages ●
 🛡️  api.anthropic.com/api/event_logging/v2/batch ○
     http-intake.logs.us5.datadoghq.com/api/v2/logs ○
@@ -284,7 +284,7 @@ Both must fail. The second proves the host layers carry the invariant alone.
 
 ## Verified
 
-Confirmed on Ubuntu, kernel 6.8.0-136-generic, against a live an AI coding agent session.
+Confirmed on Ubuntu, kernel 6.8.0-136-generic, against a live coding-agent session.
 `netjail check`: ten of ten runnable assertions pass.
 
 Real decisions from the event log:
@@ -293,7 +293,7 @@ Real decisions from the event log:
 blocked_path
     api.anthropic.com/api/event_logging
     api.anthropic.com/api/event_logging/v2/batch
-    api.anthropic.com/api/telemetry/metrics
+    api.example.com/api/telemetry/metrics
 host_not_whitelisted
     http-intake.logs.us5.datadoghq.com/
     otel.vaanilabs.ai/

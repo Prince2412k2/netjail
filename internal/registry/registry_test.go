@@ -69,7 +69,7 @@ func TestSnapshotPersistsAndReloads(t *testing.T) {
 	entries := []api.TrackedProc{
 		{PID: 111, Binary: "curl", PolicySource: "flags", RunID: "run-1", StartedAtUnix: 1},
 		{PID: 222, Binary: "wget", PolicySource: "profile:default", RunID: "run-2", StartedAtUnix: 2},
-		{PID: 333, Binary: "some-cli", PolicySource: "/etc/netjail/policy.yaml", RunID: "run-3", StartedAtUnix: 3},
+		{PID: 333, Binary: "myapp", PolicySource: "/etc/netjail/policy.yaml", RunID: "run-3", StartedAtUnix: 3},
 	}
 	for _, e := range entries {
 		if err := r.Add(e); err != nil {
