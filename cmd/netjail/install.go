@@ -103,7 +103,7 @@ func cmdInstall(args []string) int {
 	fmt.Println()
 	fmt.Println("next:")
 	fmt.Println("  netjail check          verify containment")
-	fmt.Println("  netjail run some-cli         run an AI coding agent sandboxed")
+	fmt.Println("  netjail some-cli         run an AI coding agent sandboxed")
 	fmt.Println("  netjail logs           watch what it reaches for")
 	return 0
 }
@@ -112,7 +112,7 @@ func cmdInstall(args []string) int {
 // per-user service and belongs in the user's own systemd directory.
 const userUnit = `[Unit]
 Description=netjail filtering proxy
-Documentation=man:cs(1)
+Documentation=man:netjail(1)
 After=default.target
 
 [Service]
@@ -223,7 +223,7 @@ func cmdSetupCA(args []string) int {
 
 	fmt.Printf("CA written to %s\n", caDir)
 	fmt.Println("the host trust store was not modified; trust is injected only into")
-	fmt.Println("processes started by netjail run / netjail shell / netjail run some-cli")
+	fmt.Println("processes started by netjail run / netjail shell / netjail some-cli")
 	if rotate {
 		fmt.Println()
 		fmt.Println("restart the proxy to pick it up: systemctl --user restart netjail-proxy")

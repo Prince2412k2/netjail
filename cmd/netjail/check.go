@@ -18,14 +18,14 @@ func cmdCheck(args []string) int {
 		case "--full":
 			fast = false
 		default:
-			fmt.Fprintf(os.Stderr, "cs check: unknown flag %q\n", a)
+			fmt.Fprintf(os.Stderr, "netjail check: unknown flag %q\n", a)
 			return 2
 		}
 	}
 
 	cfg, err := netconf.Load(netconf.DefaultPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "cs check:", err)
+		fmt.Fprintln(os.Stderr, "netjail check:", err)
 		return 2
 	}
 
@@ -68,7 +68,7 @@ func cmdCheck(args []string) int {
 	case skipped > 0:
 		out.Warn(fmt.Sprintf("all runnable checks passed; %d could not run", skipped))
 		if os.Geteuid() != 0 {
-			out.Warn("some checks read the nftables ruleset — run `sudo cs check` for those")
+			out.Warn("some checks read the nftables ruleset — run `sudo netjail check` for those")
 		}
 		return 0
 	default:

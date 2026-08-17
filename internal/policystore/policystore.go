@@ -28,7 +28,7 @@ import (
 type Store struct {
 	cur atomic.Pointer[cspolicy.Policy]
 
-	// Counters for cs status. Reloads that fail are as interesting as ones that
+	// Counters for netjail status. Reloads that fail are as interesting as ones that
 	// succeed, because a stale-but-valid policy looks identical from outside.
 	loads    atomic.Uint64
 	failures atomic.Uint64
@@ -71,7 +71,7 @@ func (s *Store) recordFailure(err error) {
 	s.lastErr.Store(&msg)
 }
 
-// Stats reports reload history for cs status.
+// Stats reports reload history for netjail status.
 func (s *Store) Stats() (loads, failures uint64, lastErr string) {
 	if e := s.lastErr.Load(); e != nil {
 		lastErr = *e

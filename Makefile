@@ -1,4 +1,4 @@
-# netjail / netjail netns backend
+# netjail — network-only sandbox
 #
 # `make build` needs no root. `make install` needs root, and is the only step that
 # grants a capability to a binary.
@@ -55,9 +55,8 @@ test:
 install: install-check
 	install -d $(LIBEXEC) $(BINDIR) $(ETCDIR) $(UNITDIR)
 	install -m 0755 bin/netsetup $(LIBEXEC)/netsetup
-	install -m 0755 bin/netjail       $(BINDIR)/cs
-	install -m 0755 bin/netjaild      $(BINDIR)/csd
-	ln -sf cs $(BINDIR)/netjail
+	install -m 0755 bin/netjail       $(BINDIR)/netjail
+	install -m 0755 bin/netjaild      $(BINDIR)/netjaild
 	# netjail-enter is the one privileged binary. cap_sys_admin+ep lets it call setns
 	# without ever being root and without the setuid bit; it drops the capability
 	# before touching argv. Mode 0755 is fine: the capability, not the mode, is
@@ -79,7 +78,7 @@ install: install-check
 # Fail early and legibly if the binaries are missing, rather than part-way
 # through installing with a confusing `install: cannot stat` error.
 install-check:
-	@for b in cs csd netsetup netjail-enter; do \
+	@for b in netjail netjaild netsetup netjail-enter; do \
 		if [ ! -x bin/$$b ]; then \
 			echo "error: bin/$$b is missing." >&2; \
 			echo "       Run 'make build' as your normal user first, then 'sudo make install'." >&2; \
@@ -94,7 +93,7 @@ install-check:
 uninstall:
 	-systemctl disable --now netjail-net
 	rm -f $(UNITDIR)/netjail-net.service
-	rm -f $(BINDIR)/cs $(BINDIR)/netjail
+	rm -f $(BINDIR)/netjail $(BINDIR)/netjaild
 	rm -rf $(LIBEXEC)
 	systemctl daemon-reload
 	@echo "removed. $(ETCDIR) left in place; delete it by hand if you want it gone."

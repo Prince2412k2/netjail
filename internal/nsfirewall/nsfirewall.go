@@ -27,9 +27,9 @@ import (
 // teardown and verification can find them without a Config, which matters during
 // crash recovery.
 const (
-	NSTableFilter = "cs_guard"      // inet, inside the namespace
-	NSTableNAT    = "cs_nat"        // ip, inside the namespace
-	HostTable     = "cs_host_guard" // inet, on the host
+	NSTableFilter = "netjail_guard"      // inet, inside the namespace
+	NSTableNAT    = "netjail_nat"        // ip, inside the namespace
+	HostTable     = "netjail_host_guard" // inet, on the host
 )
 
 const cmdTimeout = 10 * time.Second
@@ -61,7 +61,7 @@ func RenderNS(c netconf.Config) string {
 	// not work: DNAT rewrites only the destination, so the packet still carries
 	// source 127.0.0.1, which the kernel refuses to emit on a real interface.
 	// Making it work would need SNAT and route_localnet on top, for a problem that
-	// belongs elsewhere — cs-enter bind-mounts the namespace's resolv.conf so that
+	// belongs elsewhere — netjail-enter bind-mounts the namespace's resolv.conf so that
 	// resolvers are pointed at the stub in the first place.
 	b.WriteString("    oifname \"lo\" return\n")
 	fmt.Fprintf(&b, "    udp dport 53 dnat to %s\n", c.HostAddr(c.DNSPort))
@@ -82,7 +82,7 @@ func RenderNS(c netconf.Config) string {
 	// ICMP to the gateway only, so `ping 10.99.7.1` can diagnose the link while
 	// `ping 8.8.8.8` still fails.
 	fmt.Fprintf(&b, "    meta l4proto icmp ip daddr %s accept\n", c.HostIP)
-	b.WriteString("    counter drop comment \"cs-egress-denied\"\n")
+	b.WriteString("    counter drop comment \"netjail-egress-denied\"\n")
 	b.WriteString("  }\n\n")
 
 	b.WriteString("  chain input {\n")
@@ -120,8 +120,8 @@ func RenderHost(c netconf.Config) string {
 	fmt.Fprintf(&b, "table inet %s {\n", HostTable)
 	b.WriteString("  chain forward {\n")
 	b.WriteString("    type filter hook forward priority -200; policy accept;\n")
-	fmt.Fprintf(&b, "    iifname %q counter drop comment \"cs-no-forward-in\"\n", c.HostIf)
-	fmt.Fprintf(&b, "    oifname %q ct state new counter drop comment \"cs-no-forward-out\"\n", c.HostIf)
+	fmt.Fprintf(&b, "    iifname %q counter drop comment \"netjail-no-forward-in\"\n", c.HostIf)
+	fmt.Fprintf(&b, "    oifname %q ct state new counter drop comment \"netjail-no-forward-out\"\n", c.HostIf)
 	b.WriteString("  }\n")
 	b.WriteString("}\n")
 

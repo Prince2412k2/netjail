@@ -87,7 +87,7 @@ func TestNoMasqueradeCatchesSNAT(t *testing.T) {
 // NATs, so it must not trip the check it exists to document.
 func TestNoMasqueradeIgnoresOwnGuardTable(t *testing.T) {
 	raw := []byte(`{"nftables":[
-	  {"rule":{"family":"inet","table":"cs_host_guard","chain":"postrouting","expr":[
+	  {"rule":{"family":"inet","table":"netjail_host_guard","chain":"postrouting","expr":[
 	    {"match":{"op":"==","left":{"payload":{"protocol":"ip","field":"saddr"}},"right":{"prefix":{"addr":"10.99.7.0","len":30}}}},
 	    {"masquerade":null}
 	  ]}}
@@ -137,7 +137,7 @@ func TestSkipIsNotPass(t *testing.T) {
 }
 
 // A probe that never entered the namespace measured the host, not the sandbox.
-// Before this was caught, cs-enter's failure code (3) collided with "connection
+// Before this was caught, netjail-enter's failure code (3) collided with "connection
 // refused", so a probe that never ran could report a *passing* containment check.
 func TestProbeOutsideSandboxNeverPasses(t *testing.T) {
 	cfg := netconf.Default()

@@ -14,7 +14,7 @@ import (
 // unbounded file on a tmpfs runtime directory would eventually eat memory.
 const maxLogBytes = 16 << 20
 
-// replayDepth is how much history a newly attached `cs logs` receives, so that
+// replayDepth is how much history a newly attached `netjail logs` receives, so that
 // running it just after a burst of requests still shows what happened.
 const replayDepth = 200
 
@@ -159,7 +159,7 @@ func (s *Sink) Close() error {
 	return err
 }
 
-// Serve accepts `cs logs` connections on a unix socket and streams events to them.
+// Serve accepts `netjail logs` connections on a unix socket and streams events to them.
 //
 // A socket rather than a tailed file: readers get the backlog and then every new
 // event without polling, and log rotation cannot make a reader silently miss
@@ -228,6 +228,6 @@ func (s *Sink) streamTo(conn net.Conn) {
 	}
 }
 
-// SocketPath and LogPath report where the sink publishes, for cs logs and cs status.
+// SocketPath and LogPath report where the sink publishes, for netjail logs and netjail status.
 func SocketPath(dir string) string { return filepath.Join(dir, "events.sock") }
 func LogPath(dir string) string    { return filepath.Join(dir, "events.jsonl") }

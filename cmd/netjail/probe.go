@@ -30,11 +30,11 @@ const (
 
 const probeTimeoutDur = 4 * time.Second
 
-// cmdProbe is run inside the namespace by cs check. It performs exactly one
+// cmdProbe is run inside the namespace by netjail check. It performs exactly one
 // connection attempt and encodes the outcome in its exit status.
 func cmdProbe(args []string) int {
 	if len(args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: cs __probe <tcp|udp|http> <target>")
+		fmt.Fprintln(os.Stderr, "usage: netjail __probe <tcp|udp|http> <target>")
 		return probeUsage
 	}
 
@@ -46,11 +46,11 @@ func cmdProbe(args []string) int {
 	// certify containment that was never tested.
 	cfg, err := netconf.Load(netconf.DefaultPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "cs __probe:", err)
+		fmt.Fprintln(os.Stderr, "netjail __probe:", err)
 		return probeNotContained
 	}
 	if !netns.InNamespace(cfg.NSPath()) {
-		fmt.Fprintf(os.Stderr, "cs __probe: not inside %s; refusing to report a result\n", cfg.Namespace)
+		fmt.Fprintf(os.Stderr, "netjail __probe: not inside %s; refusing to report a result\n", cfg.Namespace)
 		return probeNotContained
 	}
 
@@ -62,7 +62,7 @@ func cmdProbe(args []string) int {
 	case "http":
 		return probeHTTP(args[1])
 	default:
-		fmt.Fprintf(os.Stderr, "cs __probe: unknown protocol %q\n", args[0])
+		fmt.Fprintf(os.Stderr, "netjail __probe: unknown protocol %q\n", args[0])
 		return probeUsage
 	}
 }
@@ -90,7 +90,7 @@ func probeUDP(addr string) int {
 	}
 	defer conn.Close()
 
-	if _, err := conn.Write([]byte("cs-probe")); err != nil {
+	if _, err := conn.Write([]byte("netjail-probe")); err != nil {
 		return classify(err)
 	}
 	if err := conn.SetReadDeadline(time.Now().Add(probeTimeoutDur)); err != nil {

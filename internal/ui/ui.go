@@ -1,8 +1,8 @@
-// Package ui renders the terminal output for cs: the status table, the check
+// Package ui renders the terminal output for netjail: the status table, the check
 // results, and (from M4) the live request log.
 //
 // Colour is disabled whenever stdout is not a terminal or NO_COLOR is set, so
-// piping cs output into a file or a pipeline yields plain text.
+// piping netjail output into a file or a pipeline yields plain text.
 package ui
 
 import (
@@ -61,7 +61,7 @@ func (u *UI) paint(color, s string) string {
 	return color + s + reset
 }
 
-// StatusLine prints one aligned "label  value  detail" row for cs status.
+// StatusLine prints one aligned "label  value  detail" row for netjail status.
 func (u *UI) StatusLine(label, value, detail string, ok bool) {
 	color := green
 	if !ok {

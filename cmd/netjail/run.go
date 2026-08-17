@@ -102,14 +102,14 @@ func cmdShell(args []string) int {
 func launch(argv []string, opts shellenv.Options, extraEnv []string) int {
 	cfg, err := netconf.Load(netconf.DefaultPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "cs:", err)
+		fmt.Fprintln(os.Stderr, "netjail:", err)
 		return 1
 	}
 
 	// Refuse to nest. Re-entering a namespace we are already in would succeed but
 	// would double the prompt marker and mislead about what is happening.
 	if netns.InNamespace(cfg.NSPath()) {
-		fmt.Fprintln(os.Stderr, "cs: already inside the sandbox; run the command directly")
+		fmt.Fprintln(os.Stderr, "netjail: already inside the sandbox; run the command directly")
 		return 1
 	}
 
@@ -130,12 +130,12 @@ func launch(argv []string, opts shellenv.Options, extraEnv []string) int {
 	if self, err := os.Executable(); err == nil {
 		err = check.Fast(cfg, runProbe(enter, self))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "cs: refusing to launch — containment not verified\n     %v\n", err)
+			fmt.Fprintf(os.Stderr, "netjail: refusing to launch — containment not verified\n     %v\n", err)
 			fmt.Fprintln(os.Stderr, "     run `netjail check` for detail")
 			return 1
 		}
 	} else {
-		fmt.Fprintln(os.Stderr, "cs: refusing to launch — cannot locate own binary to run the containment probe")
+		fmt.Fprintln(os.Stderr, "netjail: refusing to launch — cannot locate own binary to run the containment probe")
 		return 1
 	}
 
@@ -156,7 +156,7 @@ func launch(argv []string, opts shellenv.Options, extraEnv []string) int {
 
 	full := append([]string{enter}, argv...)
 	if err := syscall.Exec(enter, full, env); err != nil {
-		fmt.Fprintf(os.Stderr, "cs: exec %s: %v\n", enter, err)
+		fmt.Fprintf(os.Stderr, "netjail: exec %s: %v\n", enter, err)
 		return 1
 	}
 	return 0 // unreachable on a successful exec
@@ -211,7 +211,7 @@ func existingPath(parts ...string) string {
 	return p
 }
 
-// runProbe executes cs's own hidden __probe subcommand inside the namespace and
+// runProbe executes netjail's own hidden __probe subcommand inside the namespace and
 // returns its exit code. It is how `netjail check` performs live egress tests without
 // needing root: netjail-enter supplies the namespace, and the probe is this same
 // binary, so there is no extra tool to install.

@@ -50,7 +50,7 @@ func probeHTTP(url string) int {
 	// The proxy names its own refusals in a header, so a 403 from the sandbox is
 	// never confused with a 403 from the origin.
 	if resp.Header.Get("X-Netjail-Reason") != "" {
-		fmt.Fprintf(os.Stderr, "cs __probe: blocked by the sandbox: %s\n", resp.Header.Get("X-Netjail-Reason"))
+		fmt.Fprintf(os.Stderr, "netjail __probe: blocked by the sandbox: %s\n", resp.Header.Get("X-Netjail-Reason"))
 		return check.ProbeHTTPBlocked
 	}
 	return check.ProbeHTTPReached

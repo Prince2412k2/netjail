@@ -1,11 +1,11 @@
-# netjail (`netjail`)
+# netjail
 
 Run any command with **only its network isolated**. Same filesystem, same user,
 same `$HOME`, same binaries, same `~/.agent-config`. Every child process is contained
 automatically.
 
 ```bash
-netjail run some-cli                # an AI coding agent, sandboxed
+netjail some-cli                # an AI coding agent, sandboxed
 netjail shell                 # a sandboxed shell; your bashrc runs normally
 netjail run npm install       # anything
 netjail logs                  # watch what it reaches for, live

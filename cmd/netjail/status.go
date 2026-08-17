@@ -19,13 +19,13 @@ import (
 
 func cmdStatus(args []string) int {
 	if len(args) > 0 {
-		fmt.Fprintf(os.Stderr, "cs status: unexpected argument %q\n", args[0])
+		fmt.Fprintf(os.Stderr, "netjail status: unexpected argument %q\n", args[0])
 		return 2
 	}
 
 	cfg, err := netconf.Load(netconf.DefaultPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "cs status:", err)
+		fmt.Fprintln(os.Stderr, "netjail status:", err)
 		return 2
 	}
 
@@ -58,7 +58,7 @@ func cmdStatus(args []string) int {
 	proxyUp := dialable(cfg.HostAddr(cfg.HTTPSPort))
 	report("proxy", "ready", "down", cfg.HostAddr(cfg.HTTPSPort), proxyUp)
 
-	// The policy is read from disk rather than asked of the daemon: cs status must
+	// The policy is read from disk rather than asked of the daemon: netjail status must
 	// work whether or not the proxy is running, and a policy that will not compile
 	// is exactly what you want to be told about when the proxy is down.
 	if dir, err := configDir(); err != nil {
@@ -76,7 +76,7 @@ func cmdStatus(args []string) int {
 	if dir, err := configDir(); err == nil {
 		caDir := filepath.Join(dir, "ca")
 		if ca, err := csca.Load(caDir); err != nil {
-			report("CA", "", "absent", "https paths cannot be filtered; run: cs setup-ca", false)
+			report("CA", "", "absent", "https paths cannot be filtered; run: netjail setup-ca", false)
 		} else {
 			out.StatusLine("CA", "configured", "expires "+ca.NotAfter().Format(time.DateOnly), true)
 		}

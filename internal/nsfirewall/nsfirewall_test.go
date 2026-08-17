@@ -90,10 +90,10 @@ func TestHostGuardDropsForwardingBothWays(t *testing.T) {
 	c := netconf.Default()
 	got := RenderHost(c)
 
-	if !strings.Contains(got, `iifname "cs-host0" counter drop comment "cs-no-forward-in"`) {
+	if !strings.Contains(got, `iifname "netjail0" counter drop comment "netjail-no-forward-in"`) {
 		t.Errorf("missing inbound forward drop:\n%s", got)
 	}
-	if !strings.Contains(got, `oifname "cs-host0" ct state new counter drop comment "cs-no-forward-out"`) {
+	if !strings.Contains(got, `oifname "netjail0" ct state new counter drop comment "netjail-no-forward-out"`) {
 		t.Errorf("missing outbound forward drop:\n%s", got)
 	}
 	// A negative priority is what puts this ahead of Docker's and ufw's chains.

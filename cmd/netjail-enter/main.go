@@ -45,7 +45,7 @@ var resolvConfPath = "/etc/netns/netjail/resolv.conf"
 // systemCABundle is the distribution trust store, and the target of a bind mount
 // that puts the sandbox CA into the path every TLS library looks at by default.
 //
-// Injecting trust through the environment alone turned out to be fragile: cs sets
+// Injecting trust through the environment alone turned out to be fragile: netjail sets
 // SSL_CERT_FILE, and anything started later can set it again. On one machine
 // something reset it to this very path, which does not contain the sandbox CA — so
 // curl kept working from CURL_CA_BUNDLE while Python failed with
@@ -56,7 +56,7 @@ var resolvConfPath = "/etc/netns/netjail/resolv.conf"
 // untouched: the mount is private and cannot propagate.
 var systemCABundle = "/etc/ssl/certs/ca-certificates.crt"
 
-// caBundleRelPath is where cs keeps the bundle it generates, relative to the
+// caBundleRelPath is where netjail keeps the bundle it generates, relative to the
 // invoking user's home directory.
 const caBundleRelPath = ".config/netjail/ca/bundle.crt"
 
@@ -109,7 +109,7 @@ var hostSockets = []string{
 // join the namespace or could not shed its privileges — as distinct from the
 // target command failing.
 //
-// The value is deliberately far away from the small exit codes that `cs __probe`
+// The value is deliberately far away from the small exit codes that `netjail __probe`
 // uses to report connection outcomes. They previously overlapped, which made a
 // failure to enter the namespace indistinguishable from "the connection was
 // refused", and that turned an unrun probe into a passing containment check.
@@ -131,7 +131,7 @@ func main() {
 
 	// Make the sandbox CA the default answer, so a tool that reads the system trust
 	// store — or one whose SSL_CERT_FILE was overwritten by something started after
-	// cs — still verifies intercepted TLS.
+	// netjail — still verifies intercepted TLS.
 	if err := privateCABundle(); err != nil {
 		fmt.Fprintf(os.Stderr, "netjail-enter: warning: %v\n", err)
 		fmt.Fprintln(os.Stderr, "netjail-enter: warning: https interception may fail for tools that read the system trust store")
@@ -180,7 +180,7 @@ func main() {
 // /etc/resolv.conf. On a systemd-resolved machine that names 127.0.0.53, which
 // inside the namespace is the namespace's own empty loopback — so Go's resolver,
 // musl and dig get nothing at all. `ip netns exec` solves this with exactly the
-// same bind mount; cs does not use ip, so it has to do it itself.
+// same bind mount; netjail does not use ip, so it has to do it itself.
 //
 // Why it is not filesystem isolation: one file is replaced. The working directory,
 // $HOME, every binary, node_modules, ~/.agent-config and ~/.ssh are the live host

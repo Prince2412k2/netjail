@@ -7,7 +7,7 @@ import (
 	"unsafe"
 )
 
-// waitForInterrupt blocks until the user presses Ctrl-C. `cs logs` uses it to end
+// waitForInterrupt blocks until the user presses Ctrl-C. `netjail logs` uses it to end
 // a live tail quietly rather than with an error.
 func waitForInterrupt() {
 	ch := make(chan os.Signal, 1)
